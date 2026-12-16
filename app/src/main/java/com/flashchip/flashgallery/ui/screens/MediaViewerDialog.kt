@@ -1,4 +1,4 @@
-// Version 1.27 - FlashGallery
+// Version 1.28 - FlashGallery
 // Developed for FlashChip by WoRFReD
 
 package com.flashchip.flashgallery.ui.screens
@@ -54,6 +54,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RotateRight
 import androidx.compose.material.icons.filled.Save
@@ -66,6 +67,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -75,6 +78,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -112,12 +116,14 @@ import com.flashchip.flashgallery.data.OcrScanner
 import com.flashchip.flashgallery.ui.components.ExifDetailContent
 import com.flashchip.flashgallery.ui.components.OcrSelectionSheet
 import com.flashchip.flashgallery.ui.theme.BgDark
+import com.flashchip.flashgallery.ui.theme.BorderDark
 import com.flashchip.flashgallery.ui.theme.FlashAmber
 import com.flashchip.flashgallery.ui.theme.FlashCyan
 import com.flashchip.flashgallery.ui.theme.FlashRed
 import com.flashchip.flashgallery.ui.theme.SurfaceDark
 import com.flashchip.flashgallery.ui.theme.TextPrimary
 import com.flashchip.flashgallery.ui.theme.TextSecondary
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -184,11 +190,13 @@ fun MediaViewerDialog(
     // Rotación al vuelo de vídeo y guardado rápido sin recodificar
     var videoRotationDegrees by remember { mutableIntStateOf(0) }
     var isSavingVideoRotation by remember { mutableStateOf(false) }
+    var isVideoScrubbing by remember { mutableStateOf(false) }
 
     // Al deslizar a otra página se restablece el zoom y se cierran hojas abiertas
     LaunchedEffect(pagerState.currentPage) {
         currentPhotoScale = 1f
         videoRotationDegrees = 0
+        isVideoScrubbing = false
         showExifSheet = false
         showOcrSheet = false
         ocrScanResult = null
@@ -292,7 +300,7 @@ fun MediaViewerDialog(
                 modifier = Modifier.fillMaxSize(),
                 flingBehavior = flingBehavior,
                 key = { index -> mediaList.getOrNull(index)?.id ?: index },
-                userScrollEnabled = currentPhotoScale == 1f
+                userScrollEnabled = currentPhotoScale == 1f && !isVideoScrubbing
             ) { page ->
                 val item = mediaList.getOrNull(page)
                 if (item != null) {
@@ -301,6 +309,12 @@ fun MediaViewerDialog(
                             item = item,
                             isCurrentPage = page == pagerState.currentPage,
                             rotationDegrees = if (page == pagerState.currentPage) videoRotationDegrees else 0,
+                            showControls = showControls,
+                            onScrubbingChanged = { scrubbing ->
+                                if (page == pagerState.currentPage) {
+                                    isVideoScrubbing = scrubbing
+                                }
+                            },
                             onTap = { showControls = !showControls }
                         )
                     } else {
@@ -854,10 +868,16 @@ private fun VideoPlayerPage(
     item: MediaItem,
     isCurrentPage: Boolean,
     rotationDegrees: Int = 0,
+    showControls: Boolean = true,
+    onScrubbingChanged: (Boolean) -> Unit = {},
     onTap: () -> Unit
 ) {
     val context = LocalContext.current
     var isPlaying by remember { mutableStateOf(false) }
+    var currentPositionMs by remember(item.uri) { mutableLongStateOf(0L) }
+    var durationMs by remember(item.uri) { mutableLongStateOf(item.durationMs.coerceAtLeast(0L)) }
+    var isScrubbing by remember(item.uri) { mutableStateOf(false) }
+    var scrubPositionMs by remember(item.uri) { mutableLongStateOf(0L) }
 
     var videoWidth by remember(item.uri) {
         mutableIntStateOf(if (item.width > 0) item.width else 1080)
@@ -883,6 +903,20 @@ private fun VideoPlayerPage(
                     videoHeight = videoSize.height
                 }
             }
+
+            override fun onIsPlayingChanged(playing: Boolean) {
+                isPlaying = playing
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (exoPlayer.duration > 0L) {
+                    durationMs = exoPlayer.duration
+                }
+                if (playbackState == androidx.media3.common.Player.STATE_ENDED) {
+                    isPlaying = false
+                    currentPositionMs = durationMs
+                }
+            }
         }
         exoPlayer.addListener(listener)
         onDispose {
@@ -890,16 +924,48 @@ private fun VideoPlayerPage(
         }
     }
 
+    // Actualización fluida de la barra de progreso en tiempo real
+    LaunchedEffect(exoPlayer, isPlaying, isCurrentPage) {
+        while (isCurrentPage) {
+            if (exoPlayer.duration > 0L) {
+                durationMs = exoPlayer.duration
+            }
+            if (!isScrubbing) {
+                currentPositionMs = exoPlayer.currentPosition.coerceAtLeast(0L)
+            }
+            delay(if (isPlaying) 200L else 500L)
+        }
+    }
+
     LaunchedEffect(isCurrentPage) {
         if (!isCurrentPage) {
             exoPlayer.pause()
             isPlaying = false
+            isScrubbing = false
+            onScrubbingChanged(false)
         }
     }
 
     DisposableEffect(item.uri) {
         onDispose {
+            onScrubbingChanged(false)
             exoPlayer.release()
+        }
+    }
+
+    val togglePlayPause = {
+        if (exoPlayer.isPlaying) {
+            exoPlayer.pause()
+            isPlaying = false
+        } else {
+            if (exoPlayer.playbackState == androidx.media3.common.Player.STATE_ENDED ||
+                (durationMs > 0L && currentPositionMs >= durationMs - 200L)
+            ) {
+                exoPlayer.seekTo(0L)
+                currentPositionMs = 0L
+            }
+            exoPlayer.play()
+            isPlaying = true
         }
     }
 
@@ -911,13 +977,6 @@ private fun VideoPlayerPage(
             .pointerInput(Unit) {
                 detectTapGestures(
                     onTap = {
-                        if (exoPlayer.isPlaying) {
-                            exoPlayer.pause()
-                            isPlaying = false
-                        } else {
-                            exoPlayer.play()
-                            isPlaying = true
-                        }
                         onTap()
                     },
                     onDoubleTap = {
@@ -993,7 +1052,7 @@ private fun VideoPlayerPage(
 
         // Botón Play/Pause central flotante
         AnimatedVisibility(
-            visible = !isPlaying,
+            visible = !isPlaying || showControls,
             enter = fadeIn(),
             exit = fadeOut()
         ) {
@@ -1002,16 +1061,110 @@ private fun VideoPlayerPage(
                     .size(72.dp)
                     .clip(CircleShape)
                     .background(Color.Black.copy(alpha = 0.65f))
-                    .border(2.dp, FlashCyan, CircleShape),
+                    .border(2.dp, FlashCyan, CircleShape)
+                    .clickable { togglePlayPause() },
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Default.PlayArrow,
-                    contentDescription = "Reproducir vídeo",
+                    imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                    contentDescription = if (isPlaying) "Pausar vídeo" else "Reproducir vídeo",
                     tint = FlashCyan,
                     modifier = Modifier.size(44.dp)
                 )
             }
         }
+
+        // Barra inferior de progreso (Seekbar Cyberpunk) para desplazarse en el tiempo
+        AnimatedVisibility(
+            visible = showControls || !isPlaying,
+            enter = fadeIn() + slideInVertically(initialOffsetY = { it }),
+            exit = fadeOut() + slideOutVertically(targetOffsetY = { it }),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+        ) {
+            val safeDuration = durationMs.coerceAtLeast(1L)
+            val displayedPos = if (isScrubbing) scrubPositionMs else currentPositionMs.coerceIn(0L, safeDuration)
+
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 16.dp),
+                shape = RoundedCornerShape(18.dp),
+                color = SurfaceDark.copy(alpha = 0.88f),
+                border = BorderStroke(1.dp, BorderDark)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    IconButton(
+                        onClick = { togglePlayPause() },
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                            contentDescription = if (isPlaying) "Pausar" else "Reproducir",
+                            tint = FlashCyan,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
+
+                    Text(
+                        text = formatVideoTime(displayedPos),
+                        color = FlashCyan,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    Slider(
+                        value = displayedPos.toFloat(),
+                        onValueChange = { newVal ->
+                            if (!isScrubbing) {
+                                isScrubbing = true
+                                onScrubbingChanged(true)
+                            }
+                            scrubPositionMs = newVal.toLong()
+                        },
+                        onValueChangeFinished = {
+                            exoPlayer.seekTo(scrubPositionMs)
+                            currentPositionMs = scrubPositionMs
+                            isScrubbing = false
+                            onScrubbingChanged(false)
+                        },
+                        valueRange = 0f..safeDuration.toFloat(),
+                        colors = SliderDefaults.colors(
+                            thumbColor = FlashCyan,
+                            activeTrackColor = FlashCyan,
+                            inactiveTrackColor = BorderDark
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 8.dp)
+                    )
+
+                    Text(
+                        text = formatVideoTime(durationMs),
+                        color = TextSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun formatVideoTime(timeMs: Long): String {
+    val totalSeconds = (timeMs.coerceAtLeast(0L) / 1000L)
+    val hours = totalSeconds / 3600
+    val minutes = (totalSeconds % 3600) / 60
+    val seconds = totalSeconds % 60
+    return if (hours > 0) {
+        String.format(Locale.getDefault(), "%d:%02d:%02d", hours, minutes, seconds)
+    } else {
+        String.format(Locale.getDefault(), "%02d:%02d", minutes, seconds)
     }
 }

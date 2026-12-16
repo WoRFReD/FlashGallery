@@ -1,7 +1,7 @@
 # 📋 HISTORIAL Y CONTROL DE VERSIONES
 > **Proyecto:** FlashGallery  
 > **Autor:** WoRFReD • **Canal:** FlashChip (https://youtube.com/@flashchiped)  
-> **Versión Actual:** 1.27 • **Código:** 127 • **Fecha de Inicio:** 14/10/2026  
+> **Versión Actual:** 1.28 • **Código:** 128 • **Fecha de Inicio:** 14/10/2026  
 > **Ubicación:** C:\APPs_Atigravity\FlashGallery_APK  
 
 ---
@@ -13,6 +13,17 @@ Cada nueva versión debe documentar sus modificaciones usando estos identificado
 * 🔴 **[CORRECCION]**: Solución de bugs, crashes, cierres inesperados o fallos de compilación.
 * 🔵 **[OPTIMIZACION]**: Reducción de tiempos de carga, memoria, peso de APK o rendimiento.
 * 🟣 **[SEGURIDAD]**: Permisos de Android, firmas, certificados o compatibilidad.
+
+---
+
+## 🚀 Versión 1.28 (Código: 128) — 16/12/2026
+### *Barra de progreso en vídeos, pestaña universal "Recientes" y mover a carpeta en APKs/Documentos*
+
+* 🟢 **[NUEVA_FUNCION]**: Barra de progreso interactiva (Seekbar Cyberpunk) en el reproductor de vídeo: permite desplazarse libremente en el tiempo con contador actual y duración total (`00:00 / 01:45`), botón Play/Pause sincronizado y bloqueo automático del swipe lateral mientras se arrastra el deslizador.
+* 🟢 **[NUEVA_FUNCION]**: Nueva pestaña "Recientes" (Radar universal de archivos nuevos): detecta y muestra al instante todo lo nuevo que entra al móvil (fotos, vídeos, notas de voz y audios de WhatsApp/Telegram, PDFs, Office, APKs, ZIPs y descargas), indicando la carpeta de origen, tiempo relativo y filtros rápidos por tipo.
+* 🟢 **[NUEVA_FUNCION]**: Reproductor nativo de Audios (`AudioPlayerDialog`): reproduce notas de voz de WhatsApp (`.opus`, `.ogg`, `.m4a`, `.mp3`, `.wav`) directamente dentro de FlashGallery con barra de tiempo, botón de mover y compartir.
+* 🟢 **[NUEVA_FUNCION]**: Mover a carpeta universal (APKs, Documentos y Recientes): nuevo botón de mover en cada tarjeta de APK, Documento y archivo Reciente (con soporte de selección múltiple por pulsación larga en Recientes), ampliando el listado de carpetas destino a `Documents`, `Download`, `Music`, `DCIM`, `Pictures`, `Movies` y carpetas personalizadas en la raíz.
+* 🔵 **[OPTIMIZACION]**: Indexación inmediata con `MediaScannerConnection` tras mover cualquier archivo genérico preservando su fecha de modificación original.
 
 ---
 

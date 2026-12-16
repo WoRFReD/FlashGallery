@@ -1,4 +1,4 @@
-// Version 1.01 - FlashGallery
+// Version 1.28 - FlashGallery
 // Developed for FlashChip by WoRFReD
 
 package com.flashchip.flashgallery.ui.screens
@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Article
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Code
@@ -96,6 +97,7 @@ fun DocsScreen(
     onCategoryChange: (DocCategory) -> Unit,
     onSearchChange: (String) -> Unit,
     onOpenDoc: (DocItem) -> Unit,
+    onMoveDoc: (DocItem) -> Unit = {},
     onConfirmDelete: (DocItem?) -> Unit,
     onExecuteDelete: () -> Unit
 ) {
@@ -282,6 +284,7 @@ fun DocsScreen(
                     DocCardItem(
                         doc = doc,
                         onOpen = { onOpenDoc(doc) },
+                        onMove = { onMoveDoc(doc) },
                         onDelete = { onConfirmDelete(doc) },
                         onShare = {
                             val shareIntent = Intent(Intent.ACTION_SEND).apply {
@@ -339,6 +342,7 @@ fun DocsScreen(
 private fun DocCardItem(
     doc: DocItem,
     onOpen: () -> Unit,
+    onMove: () -> Unit,
     onDelete: () -> Unit,
     onShare: () -> Unit
 ) {
@@ -420,12 +424,33 @@ private fun DocCardItem(
                     Text(
                         text = "${doc.sizeFormatted} • $dateText",
                         color = TextTertiary,
-                        fontSize = 11.sp
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                val parentFolder = doc.file.parentFile?.name
+                if (!parentFolder.isNullOrBlank()) {
+                    Text(
+                        text = "📁 $parentFolder",
+                        color = TextSecondary,
+                        fontSize = 10.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
-            // Share & Delete actions
+            // Move, Share & Delete actions
+            IconButton(onClick = onMove, modifier = Modifier.size(32.dp)) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.DriveFileMove,
+                    contentDescription = "Mover a carpeta",
+                    tint = FlashCyan,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+
             IconButton(onClick = onShare, modifier = Modifier.size(32.dp)) {
                 Icon(
                     imageVector = Icons.Default.Share,

@@ -240,7 +240,7 @@ if exist "%SHARED_TOOLS%\.sdk\platforms\android-34" set "DETECTED_SDK=%SHARED_TO
 if not defined DETECTED_SDK if defined ANDROID_HOME if exist "%ANDROID_HOME%\platforms\android-34" set "DETECTED_SDK=%ANDROID_HOME%"
 if not defined DETECTED_SDK if defined ANDROID_SDK_ROOT if exist "%ANDROID_SDK_ROOT%\platforms\android-34" set "DETECTED_SDK=%ANDROID_SDK_ROOT%"
 if not defined DETECTED_SDK if exist "%LOCALAPPDATA%\Android\Sdk\platforms\android-34" set "DETECTED_SDK=%LOCALAPPDATA%\Android\Sdk"
-if not defined DETECTED_SDK if exist "C:\Android\Sdk\platforms\android-34" set "DETECTED_SDK=C:\Android\Sdk"
+if not defined DETECTED_SDK if exist "%SHARED_TOOLS%\Sdk\platforms\android-34" set "DETECTED_SDK=%SHARED_TOOLS%\Sdk"
 
 if not defined DETECTED_SDK (
     echo.
@@ -494,4 +494,13 @@ echo ====================================================
 echo   Proceso completado - FlashGallery !TAG!
 echo   by WoRFReD - Canal: FlashChip (https://youtube.com/@flashchiped)
 echo ====================================================
+
+:: LIMPIEZA AUTOMATICA DE TEMPORALES DE COMPILACION
+echo.
+echo [LIMPIEZA] Eliminando carpetas temporales (app\build, build, .gradle)...
+if exist "%~dp0app\build" rmdir /s /q "%~dp0app\build" >nul 2>&1
+if exist "%~dp0build" rmdir /s /q "%~dp0build" >nul 2>&1
+if exist "%~dp0.gradle" rmdir /s /q "%~dp0.gradle" >nul 2>&1
+echo [OK] Temporales eliminados.
+
 pause

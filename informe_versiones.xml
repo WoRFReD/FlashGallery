@@ -6,8 +6,8 @@
         <Autor>WoRFReD</Autor>
         <Canal>FlashChip</Canal>
         <FechaCreacion>Octubre 2026</FechaCreacion>
-        <VersionActual>1.27</VersionActual>
-        <VersionCodeActual>127</VersionCodeActual>
+        <VersionActual>1.28</VersionActual>
+        <VersionCodeActual>128</VersionCodeActual>
         <UbicacionProyecto>C:\APPs_Atigravity\FlashGallery_APK</UbicacionProyecto>
     </Proyecto>
 
@@ -361,6 +361,20 @@
                 <Cambio tipo="nueva_funcion">Botón de orientación de pantalla (ScreenRotation): nuevo botón en la barra superior del reproductor que permite alternar la app entre horizontal (Landscape) y vertical (Portrait) con un solo toque, sin depender del sensor ni del bloqueo de auto-rotación de Android.</Cambio>
                 <Cambio tipo="nueva_funcion">Doble toque para alternar entre "Ajustar" y "Llenar pantalla completa": el doble toque sobre el vídeo ahora alterna entre ajuste proporcional (con barras mínimas si no coincide el ratio) y zoom completo sin bandas negras (Fill Zoom).</Cambio>
                 <Cambio tipo="optimizacion">Restablecimiento automático de orientación: al salir del visor de fotos/vídeos (onDismiss), la orientación de pantalla del móvil vuelve inmediatamente a su estado normal sin afectar al resto de la app.</Cambio>
+            </Cambios>
+        </Version>
+        <!-- ========================================== -->
+        <!-- Versión 1.28                               -->
+        <!-- ========================================== -->
+        <Version id="1.28" codigo="128">
+            <Fecha>16/12/2026</Fecha>
+            <Titulo>Barra de progreso en vídeos, pestaña universal Recientes y mover a carpeta en APKs/Documentos</Titulo>
+            <Cambios>
+                <Cambio tipo="nueva_funcion">Barra de progreso interactiva (Seekbar Cyberpunk) en el reproductor de vídeo con contador de tiempo actual/total, Play/Pause sincronizado y bloqueo del swipe lateral durante el arrastre.</Cambio>
+                <Cambio tipo="nueva_funcion">Nueva pestaña "Recientes" (Radar universal): muestra todo archivo nuevo que entra al móvil (fotos, vídeos, audios de WhatsApp/Telegram, PDFs, Office, APKs, descargas) con carpeta de origen, filtros rápidos y selección múltiple.</Cambio>
+                <Cambio tipo="nueva_funcion">Reproductor nativo de Audios (AudioPlayerDialog) con ExoPlayer para escuchar notas de voz .opus/.ogg/.m4a/.mp3 y moverlas al instante.</Cambio>
+                <Cambio tipo="nueva_funcion">Mover a carpeta universal en APKs, Documentos y Recientes, incluyendo carpetas Documents, Download, Music, DCIM, Pictures, Movies y directorios personalizados de raíz.</Cambio>
+                <Cambio tipo="optimizacion">Indexación inmediata en MediaScannerConnection preservando la fecha original tras mover cualquier tipo de archivo.</Cambio>
             </Cambios>
         </Version>
     </HistorialVersiones>

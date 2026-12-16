@@ -1,4 +1,4 @@
-// Version 1.25 - FlashGallery
+// Version 1.28 - FlashGallery
 // Developed for FlashChip by WoRFReD
 
 package com.flashchip.flashgallery
@@ -44,6 +44,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Folder
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.Refresh
@@ -88,6 +89,7 @@ import androidx.core.content.ContextCompat
 import java.io.File
 import com.flashchip.flashgallery.ui.components.AboutDialog
 import com.flashchip.flashgallery.ui.components.AppCreditFooter
+import com.flashchip.flashgallery.ui.components.AudioPlayerDialog
 import com.flashchip.flashgallery.ui.components.CodeTextViewerDialog
 import com.flashchip.flashgallery.ui.components.ExifBottomSheet
 import com.flashchip.flashgallery.ui.components.OfficeDocViewerDialog
@@ -97,6 +99,7 @@ import com.flashchip.flashgallery.ui.screens.ApksScreen
 import com.flashchip.flashgallery.ui.screens.DocsScreen
 import com.flashchip.flashgallery.ui.screens.MediaViewerDialog
 import com.flashchip.flashgallery.ui.screens.PhotosScreen
+import com.flashchip.flashgallery.ui.screens.RecentsScreen
 import com.flashchip.flashgallery.ui.theme.BgDark
 import com.flashchip.flashgallery.ui.theme.BorderDark
 import com.flashchip.flashgallery.ui.theme.FlashAmber
@@ -287,6 +290,9 @@ fun FlashGalleryApp(viewModel: MainViewModel) {
     BackHandler(enabled = uiState.activeOfficeDoc != null) {
         viewModel.closeOfficeViewer()
     }
+    BackHandler(enabled = uiState.activeAudioItem != null) {
+        viewModel.closeAudioPlayer()
+    }
     BackHandler(enabled = uiState.activeViewerItem != null) {
         viewModel.openViewer(null)
     }
@@ -436,7 +442,7 @@ fun FlashGalleryApp(viewModel: MainViewModel) {
                     )
                 }
 
-                // Top Navigation Tabs (Pestaña 1: Fotos, Pestaña 2: APKs, Pestaña 3: Documentos)
+                // Top Navigation Tabs (0: Fotos, 1: Recientes, 2: APKs, 3: Documentos)
                 ScrollableTabRow(
                     selectedTabIndex = uiState.currentTab,
                     containerColor = SurfaceDark,
@@ -481,8 +487,31 @@ fun FlashGalleryApp(viewModel: MainViewModel) {
                         onClick = { viewModel.selectTab(1) },
                         text = {
                             Text(
-                                text = "APKs",
+                                text = "Recientes",
                                 fontWeight = if (uiState.currentTab == 1) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        },
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Default.History,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        },
+                        selectedContentColor = FlashCyan,
+                        unselectedContentColor = TextSecondary
+                    )
+
+                    Tab(
+                        selected = uiState.currentTab == 2,
+                        onClick = { viewModel.selectTab(2) },
+                        text = {
+                            Text(
+                                text = "APKs",
+                                fontWeight = if (uiState.currentTab == 2) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 13.sp,
                                 maxLines = 1,
                                 softWrap = false
@@ -500,12 +529,12 @@ fun FlashGalleryApp(viewModel: MainViewModel) {
                     )
 
                     Tab(
-                        selected = uiState.currentTab == 2,
-                        onClick = { viewModel.selectTab(2) },
+                        selected = uiState.currentTab == 3,
+                        onClick = { viewModel.selectTab(3) },
                         text = {
                             Text(
                                 text = "Documentos",
-                                fontWeight = if (uiState.currentTab == 2) FontWeight.Bold else FontWeight.Medium,
+                                fontWeight = if (uiState.currentTab == 3) FontWeight.Bold else FontWeight.Medium,
                                 fontSize = 13.sp,
                                 maxLines = 1,
                                 softWrap = false
@@ -616,7 +645,24 @@ fun FlashGalleryApp(viewModel: MainViewModel) {
                         onSelectMonthBatch = { viewModel.selectMonthBatch(it) }
                     )
 
-                    1 -> ApksScreen(
+                    1 -> RecentsScreen(
+                        recentList = uiState.recentList,
+                        selectedType = uiState.selectedRecentType,
+                        searchQuery = uiState.recentSearchQuery,
+                        isLoading = uiState.isLoadingRecents,
+                        recentToDelete = uiState.recentToDelete,
+                        isDeleteDialogVisible = uiState.isDeleteRecentDialogVisible,
+                        hasAllFilesPermission = uiState.hasAllFilesPermission,
+                        onRequestAllFilesPermission = onRequestAllFiles,
+                        onTypeChange = { viewModel.setRecentType(it) },
+                        onSearchChange = { viewModel.setRecentSearchQuery(it) },
+                        onOpenRecent = { viewModel.openRecentItem(it) },
+                        onMoveFiles = { files, label -> viewModel.requestMoveGenericFiles(files, label) },
+                        onConfirmDelete = { viewModel.confirmDeleteRecent(it) },
+                        onExecuteDelete = { viewModel.executeDeleteRecent() }
+                    )
+
+                    2 -> ApksScreen(
                         apkList = uiState.apkList,
                         isLoading = uiState.isLoadingApks,
                         apkToDelete = uiState.apkToDelete,
@@ -625,12 +671,13 @@ fun FlashGalleryApp(viewModel: MainViewModel) {
                         hasAllFilesPermission = uiState.hasAllFilesPermission,
                         onRequestAllFilesPermission = onRequestAllFiles,
                         onInstall = { viewModel.installApk(it) },
+                        onMoveApk = { apk -> viewModel.requestMoveGenericFiles(listOf(apk.file), apk.fileName) },
                         onConfirmDelete = { viewModel.confirmDeleteApk(it) },
                         onExecuteDelete = { viewModel.executeDeleteApk() },
                         onDismissPostInstall = { viewModel.dismissPostInstallPrompt() }
                     )
 
-                    2 -> DocsScreen(
+                    3 -> DocsScreen(
                         docList = uiState.docList,
                         selectedCategory = uiState.selectedDocCategory,
                         searchQuery = uiState.docSearchQuery,
@@ -642,6 +689,7 @@ fun FlashGalleryApp(viewModel: MainViewModel) {
                         onCategoryChange = { viewModel.setDocCategory(it) },
                         onSearchChange = { viewModel.setDocSearchQuery(it) },
                         onOpenDoc = { viewModel.openDocument(it) },
+                        onMoveDoc = { doc -> viewModel.requestMoveGenericFiles(listOf(doc.file), doc.name) },
                         onConfirmDelete = { viewModel.confirmDeleteDoc(it) },
                         onExecuteDelete = { viewModel.executeDeleteDoc() }
                     )
@@ -750,6 +798,24 @@ fun FlashGalleryApp(viewModel: MainViewModel) {
         )
     }
 
+    // Reproductor nativo de Audios (Notas de voz WhatsApp .opus, .mp3, .m4a, .ogg...)
+    if (uiState.activeAudioItem != null) {
+        val audio = uiState.activeAudioItem!!
+        AudioPlayerDialog(
+            item = audio,
+            onMove = { viewModel.requestMoveGenericFiles(listOf(audio.file), audio.name) },
+            onShare = {
+                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                    type = audio.mimeType
+                    putExtra(Intent.EXTRA_STREAM, audio.uri)
+                    addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                }
+                context.startActivity(Intent.createChooser(shareIntent, "Compartir audio"))
+            },
+            onDismiss = { viewModel.closeAudioPlayer() }
+        )
+    }
+
     // Diálogo de confirmación para eliminar elementos seleccionados
     if (uiState.isDeleteSelectedMediaDialogVisible) {
         AlertDialog(
@@ -795,10 +861,12 @@ fun FlashGalleryApp(viewModel: MainViewModel) {
             onDismissRequest = { viewModel.showMoveFolderDialog(false) },
             title = {
                 Text(
-                    text = "Mover a carpeta (${uiState.selectedMediaIds.size} seleccionados)",
+                    text = uiState.moveDialogTitle.ifBlank { "Mover a carpeta (${uiState.selectedMediaIds.size} seleccionados)" },
                     color = FlashCyan,
                     fontWeight = FontWeight.Bold,
-                    fontSize = 17.sp
+                    fontSize = 16.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
                 )
             },
             text = {
@@ -808,7 +876,7 @@ fun FlashGalleryApp(viewModel: MainViewModel) {
                             value = newFolderName,
                             onValueChange = { newFolderName = it },
                             label = { Text("Nombre de la nueva carpeta") },
-                            placeholder = { Text("Ej. Vacaciones, Favoritas...") },
+                            placeholder = { Text("Ej. Vacaciones, Facturas, Audios...") },
                             singleLine = true,
                             modifier = Modifier.fillMaxWidth(),
                             colors = OutlinedTextFieldDefaults.colors(
@@ -830,9 +898,17 @@ fun FlashGalleryApp(viewModel: MainViewModel) {
                             Button(
                                 onClick = {
                                     if (newFolderName.isNotBlank()) {
-                                        val dcim = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM)
-                                        val target = File(dcim, newFolderName.trim())
-                                        viewModel.moveSelectedMediaToFolder(target)
+                                        val baseDir = if (uiState.pendingGenericFilesToMove.isNotEmpty()) {
+                                            Environment.getExternalStorageDirectory()
+                                        } else {
+                                            Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM)
+                                        }
+                                        val target = File(baseDir, newFolderName.trim())
+                                        viewModel.moveSelectedMediaToFolder(target) { moved ->
+                                            if (moved > 0) {
+                                                Toast.makeText(context, "⚡ $moved movido(s) a ${target.name}", Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
                                     }
                                 },
                                 enabled = newFolderName.isNotBlank(),
@@ -868,7 +944,13 @@ fun FlashGalleryApp(viewModel: MainViewModel) {
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(8.dp))
-                                        .clickable { viewModel.moveSelectedMediaToFolder(folder) }
+                                        .clickable {
+                                            viewModel.moveSelectedMediaToFolder(folder) { moved ->
+                                                if (moved > 0) {
+                                                    Toast.makeText(context, "⚡ $moved movido(s) a ${folder.name}", Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                        }
                                         .padding(horizontal = 8.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {

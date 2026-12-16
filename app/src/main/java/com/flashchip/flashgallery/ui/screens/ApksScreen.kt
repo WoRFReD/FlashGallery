@@ -1,4 +1,4 @@
-// Version 1.01 - FlashGallery
+// Version 1.28 - FlashGallery
 // Developed for FlashChip by WoRFReD
 
 package com.flashchip.flashgallery.ui.screens
@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.DriveFileMove
 import androidx.compose.material.icons.filled.Android
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
@@ -74,6 +75,7 @@ fun ApksScreen(
     hasAllFilesPermission: Boolean = true,
     onRequestAllFilesPermission: () -> Unit = {},
     onInstall: (ApkItem) -> Unit,
+    onMoveApk: (ApkItem) -> Unit = {},
     onConfirmDelete: (ApkItem?) -> Unit,
     onExecuteDelete: () -> Unit,
     onDismissPostInstall: () -> Unit
@@ -199,6 +201,7 @@ fun ApksScreen(
                     ApkCardItem(
                         apk = apk,
                         onInstall = { onInstall(apk) },
+                        onMove = { onMoveApk(apk) },
                         onDelete = { onConfirmDelete(apk) },
                         onShare = {
                             val shareIntent = Intent(Intent.ACTION_SEND).apply {
@@ -304,6 +307,7 @@ fun ApksScreen(
 private fun ApkCardItem(
     apk: ApkItem,
     onInstall: () -> Unit,
+    onMove: () -> Unit,
     onDelete: () -> Unit,
     onShare: () -> Unit
 ) {
@@ -399,10 +403,37 @@ private fun ApkCardItem(
                                 fontSize = 11.sp
                             )
                         }
+                        // Folder badge
+                        val folderName = apk.file.parentFile?.name
+                        if (!folderName.isNullOrBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(SurfaceDarkVariant)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = folderName,
+                                    color = FlashAmber,
+                                    fontSize = 10.sp,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
                     }
                 }
 
-                // Share & Delete actions
+                // Move, Share & Delete actions
+                IconButton(onClick = onMove, modifier = Modifier.size(32.dp)) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.DriveFileMove,
+                        contentDescription = "Mover a carpeta",
+                        tint = FlashCyan,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
                 IconButton(onClick = onShare, modifier = Modifier.size(32.dp)) {
                     Icon(
                         imageVector = Icons.Default.Share,

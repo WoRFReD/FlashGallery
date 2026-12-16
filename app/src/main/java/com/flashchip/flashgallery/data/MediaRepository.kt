@@ -416,27 +416,124 @@ class MediaRepository(private val context: Context) {
     }
 
     suspend fun getAvailableFolders(): List<File> = withContext(Dispatchers.IO) {
-        val folders = mutableSetOf<File>()
+        val folders = LinkedHashMap<String, File>()
+        fun addFolder(dir: File?) {
+            if (dir != null && dir.exists() && dir.isDirectory && !dir.name.startsWith(".")) {
+                try {
+                    folders[dir.canonicalPath] = dir
+                } catch (_: Exception) {
+                    folders[dir.absolutePath] = dir
+                }
+            }
+        }
         try {
             val dcim = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DCIM)
-            if (dcim.exists()) {
-                dcim.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") }?.let { folders.addAll(it) }
-                folders.add(dcim)
-            }
+            addFolder(dcim)
+            dcim?.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") }?.forEach { addFolder(it) }
+
             val pictures = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES)
-            if (pictures.exists()) {
-                pictures.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") }?.let { folders.addAll(it) }
-                folders.add(pictures)
-            }
+            addFolder(pictures)
+            pictures?.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") }?.forEach { addFolder(it) }
+
             val downloads = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
-            if (downloads.exists()) folders.add(downloads)
+            addFolder(downloads)
+            downloads?.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") }?.forEach { addFolder(it) }
+
+            val documents = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOCUMENTS)
+            addFolder(documents)
+            documents?.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") }?.forEach { addFolder(it) }
+
             val movies = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES)
-            if (movies.exists()) {
-                movies.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") }?.let { folders.addAll(it) }
-                folders.add(movies)
-            }
+            addFolder(movies)
+            movies?.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") }?.forEach { addFolder(it) }
+
+            val music = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MUSIC)
+            addFolder(music)
+            music?.listFiles()?.filter { it.isDirectory && !it.name.startsWith(".") }?.forEach { addFolder(it) }
+
+            // Carpetas personalizadas de primer nivel en el almacenamiento interno (excluyendo Android y sistema)
+            val extRoot = Environment.getExternalStorageDirectory()
+            val excludedRoots = setOf("android", "lost.dir", "alarms", "notifications", "ringtones", "podcasts")
+            extRoot?.listFiles()?.filter {
+                it.isDirectory && !it.name.startsWith(".") && !excludedRoots.contains(it.name.lowercase())
+            }?.forEach { addFolder(it) }
         } catch (_: Exception) {}
-        folders.toList().sortedBy { it.name.lowercase() }
+        folders.values.toList().sortedBy { it.name.lowercase() }
+    }
+
+    /**
+     * Mueve cualquier lista de archivos (APK, PDF, Audio, Office, Fotos, Vídeos, ZIP, etc.)
+     * a una carpeta destino preservando la fecha de modificación e indexando en MediaScanner.
+     */
+    suspend fun moveGenericFiles(files: List<File>, targetFolder: File): Int = withContext(Dispatchers.IO) {
+        if (!targetFolder.exists()) {
+            targetFolder.mkdirs()
+        }
+        var movedCount = 0
+        val pathsToScan = mutableListOf<String>()
+
+        for (sourceFile in files) {
+            try {
+                if (!sourceFile.exists() || !sourceFile.isFile) continue
+                if (sourceFile.parentFile?.canonicalPath == targetFolder.canonicalPath) continue
+
+                val originalLastModified = sourceFile.lastModified()
+                val baseTarget = File(targetFolder, sourceFile.name)
+                val finalTarget = if (baseTarget.exists()) {
+                    val nameNoExt = sourceFile.nameWithoutExtension
+                    val ext = sourceFile.extension
+                    if (ext.isNotBlank()) {
+                        File(targetFolder, "${nameNoExt}_${System.currentTimeMillis()}.$ext")
+                    } else {
+                        File(targetFolder, "${nameNoExt}_${System.currentTimeMillis()}")
+                    }
+                } else {
+                    baseTarget
+                }
+
+                var moved = false
+                if (sourceFile.renameTo(finalTarget)) {
+                    moved = true
+                } else {
+                    try {
+                        sourceFile.inputStream().use { input ->
+                            finalTarget.outputStream().use { output ->
+                                input.copyTo(output)
+                            }
+                        }
+                        if (finalTarget.exists() && finalTarget.length() == sourceFile.length()) {
+                            sourceFile.delete()
+                            moved = true
+                        }
+                    } catch (_: Exception) {
+                        if (finalTarget.exists()) finalTarget.delete()
+                    }
+                }
+
+                if (moved) {
+                    if (originalLastModified > 0) {
+                        finalTarget.setLastModified(originalLastModified)
+                    }
+                    pathsToScan.add(sourceFile.absolutePath)
+                    pathsToScan.add(finalTarget.absolutePath)
+                    movedCount++
+                }
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
+        }
+
+        if (pathsToScan.isNotEmpty()) {
+            val latch = CountDownLatch(pathsToScan.size)
+            MediaScannerConnection.scanFile(context, pathsToScan.toTypedArray(), null) { _, _ ->
+                latch.countDown()
+            }
+            try {
+                latch.await(2, TimeUnit.SECONDS)
+            } catch (_: Exception) {}
+        }
+
+        movedCount
     }
 
     suspend fun moveMedia(items: List<MediaItem>, targetFolder: File): Int = withContext(Dispatchers.IO) {

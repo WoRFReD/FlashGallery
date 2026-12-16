@@ -1,4 +1,4 @@
-// Version 1.25 - FlashGallery
+// Version 1.28 - FlashGallery
 // Developed for FlashChip by WoRFReD
 
 package com.flashchip.flashgallery.viewmodel
@@ -10,6 +10,7 @@ import com.flashchip.flashgallery.data.ApkRepository
 import com.flashchip.flashgallery.data.DocRepository
 import com.flashchip.flashgallery.data.MediaRepository
 import com.flashchip.flashgallery.data.OtaRepository
+import com.flashchip.flashgallery.data.RecentRepository
 import com.flashchip.flashgallery.model.ApkItem
 import com.flashchip.flashgallery.model.AppFolder
 import com.flashchip.flashgallery.model.DocCategory
@@ -18,6 +19,8 @@ import com.flashchip.flashgallery.model.ExifMetadata
 import com.flashchip.flashgallery.model.GalleryItem
 import com.flashchip.flashgallery.model.MediaItem
 import com.flashchip.flashgallery.model.OtaReleaseInfo
+import com.flashchip.flashgallery.model.RecentFileItem
+import com.flashchip.flashgallery.model.RecentFileType
 import java.io.File
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -26,7 +29,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 data class MainUiState(
-    val currentTab: Int = 0, // 0: Fotos, 1: APKs, 2: Documentos
+    val currentTab: Int = 0, // 0: Fotos, 1: Recientes, 2: APKs, 3: Documentos
     val hasStoragePermission: Boolean = false,
     val hasAllFilesPermission: Boolean = false,
 
@@ -46,8 +49,19 @@ data class MainUiState(
     val isExifSheetVisible: Boolean = false,
     val isLoadingMedia: Boolean = false,
     val isMoveFolderDialogVisible: Boolean = false,
+    val pendingGenericFilesToMove: List<File> = emptyList(),
+    val moveDialogTitle: String = "",
     val availableFolders: List<File> = emptyList(),
     val isDeleteSelectedMediaDialogVisible: Boolean = false,
+
+    // Recents (Todos los archivos nuevos del móvil)
+    val recentList: List<RecentFileItem> = emptyList(),
+    val selectedRecentType: RecentFileType = RecentFileType.ALL,
+    val recentSearchQuery: String = "",
+    val isLoadingRecents: Boolean = false,
+    val recentToDelete: RecentFileItem? = null,
+    val isDeleteRecentDialogVisible: Boolean = false,
+    val activeAudioItem: RecentFileItem? = null,
 
     // APKs
     val apkList: List<ApkItem> = emptyList(),
@@ -87,6 +101,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val mediaRepository = MediaRepository(application)
     private val apkRepository = ApkRepository(application)
     private val docRepository = DocRepository(application)
+    private val recentRepository = RecentRepository(application)
     private val otaRepository = OtaRepository(application)
 
     private val _uiState = MutableStateFlow(MainUiState())
@@ -102,8 +117,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setAllFilesPermissionGranted(granted: Boolean) {
         val previous = _uiState.value.hasAllFilesPermission
         _uiState.update { it.copy(hasAllFilesPermission = granted) }
-        // Si el usuario acaba de conceder el permiso de acceso a archivos, refrescamos APKs y Docs
+        // Si el usuario acaba de conceder el permiso de acceso a archivos, refrescamos Recientes, APKs y Docs
         if (granted && !previous) {
+            loadRecents()
             loadApks()
             loadDocs()
         }
@@ -113,13 +129,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _uiState.update { it.copy(currentTab = index) }
         when (index) {
             0 -> if (_uiState.value.timelineItems.isEmpty()) loadMedia()
-            1 -> if (_uiState.value.apkList.isEmpty()) loadApks()
-            2 -> if (_uiState.value.docList.isEmpty()) loadDocs()
+            1 -> loadRecents()
+            2 -> if (_uiState.value.apkList.isEmpty()) loadApks()
+            3 -> if (_uiState.value.docList.isEmpty()) loadDocs()
         }
     }
 
     fun refreshAll() {
         loadMedia()
+        loadRecents()
         loadApks()
         loadDocs()
         checkForUpdates(manual = false)
@@ -385,20 +403,66 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (show) {
             viewModelScope.launch {
                 val folders = mediaRepository.getAvailableFolders()
+                val count = _uiState.value.selectedMediaIds.size
                 _uiState.update {
                     it.copy(
                         isMoveFolderDialogVisible = true,
+                        pendingGenericFilesToMove = emptyList(),
+                        moveDialogTitle = "Mover a carpeta ($count seleccionados)",
                         availableFolders = folders
                     )
                 }
             }
         } else {
-            _uiState.update { it.copy(isMoveFolderDialogVisible = false) }
+            _uiState.update {
+                it.copy(
+                    isMoveFolderDialogVisible = false,
+                    pendingGenericFilesToMove = emptyList(),
+                    moveDialogTitle = ""
+                )
+            }
         }
     }
 
-    fun moveSelectedMediaToFolder(targetFolder: File) {
+    /**
+     * Abre el diálogo de mover a carpeta para cualquier archivo (APK, PDF, Audio, Documento o Recientes).
+     */
+    fun requestMoveGenericFiles(files: List<File>, label: String) {
+        if (files.isEmpty()) return
         viewModelScope.launch {
+            val folders = mediaRepository.getAvailableFolders()
+            _uiState.update {
+                it.copy(
+                    isMoveFolderDialogVisible = true,
+                    pendingGenericFilesToMove = files,
+                    moveDialogTitle = "Mover $label",
+                    availableFolders = folders
+                )
+            }
+        }
+    }
+
+    fun moveSelectedMediaToFolder(targetFolder: File, onMoved: (Int) -> Unit = {}) {
+        viewModelScope.launch {
+            val genericFiles = _uiState.value.pendingGenericFilesToMove
+            if (genericFiles.isNotEmpty()) {
+                val moved = mediaRepository.moveGenericFiles(genericFiles, targetFolder)
+                _uiState.update {
+                    it.copy(
+                        isMoveFolderDialogVisible = false,
+                        pendingGenericFilesToMove = emptyList(),
+                        moveDialogTitle = ""
+                    )
+                }
+                onMoved(moved)
+                kotlinx.coroutines.delay(200)
+                loadMedia()
+                loadRecents()
+                loadApks()
+                loadDocs()
+                return@launch
+            }
+
             val ids = _uiState.value.selectedMediaIds
             val all = mutableListOf<MediaItem>()
             _uiState.value.timelineItems.forEach { gItem ->
@@ -410,19 +474,128 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _uiState.value.selectedAppFolder?.items?.let { all.addAll(it) }
             val itemsToMove = all.distinctBy { it.id }.filter { ids.contains(it.id) }
 
+            var moved = 0
             if (itemsToMove.isNotEmpty()) {
-                mediaRepository.moveMedia(itemsToMove, targetFolder)
+                moved = mediaRepository.moveMedia(itemsToMove, targetFolder)
             }
 
             _uiState.update {
                 it.copy(
                     isMoveFolderDialogVisible = false,
+                    pendingGenericFilesToMove = emptyList(),
+                    moveDialogTitle = "",
                     selectedMediaIds = emptySet(),
                     isSelectionMode = false
                 )
             }
+            onMoved(moved)
             kotlinx.coroutines.delay(200)
             loadMedia()
+            loadRecents()
+        }
+    }
+
+    // --- Recientes (Radar universal de archivos nuevos) ---
+    fun loadRecents() {
+        viewModelScope.launch {
+            if (_uiState.value.recentList.isEmpty()) {
+                _uiState.update { it.copy(isLoadingRecents = true) }
+            }
+            try {
+                val recents = recentRepository.scanRecentFiles(limit = 250)
+                _uiState.update { it.copy(recentList = recents, isLoadingRecents = false) }
+            } catch (e: Exception) {
+                e.printStackTrace()
+                _uiState.update { it.copy(isLoadingRecents = false) }
+            }
+        }
+    }
+
+    fun setRecentType(type: RecentFileType) {
+        _uiState.update { it.copy(selectedRecentType = type) }
+    }
+
+    fun setRecentSearchQuery(query: String) {
+        _uiState.update { it.copy(recentSearchQuery = query) }
+    }
+
+    fun openRecentItem(item: RecentFileItem) {
+        when (item.fileType) {
+            RecentFileType.IMAGE, RecentFileType.VIDEO -> {
+                val media = MediaItem(
+                    id = item.path.hashCode().toLong(),
+                    uri = item.uri,
+                    path = item.path,
+                    name = item.name,
+                    dateTaken = item.lastModified,
+                    isVideo = item.fileType == RecentFileType.VIDEO,
+                    sizeBytes = item.sizeBytes,
+                    bucketName = item.parentFolderName
+                )
+                openViewer(media, listOf(media))
+            }
+            RecentFileType.AUDIO -> {
+                _uiState.update { it.copy(activeAudioItem = item) }
+            }
+            RecentFileType.APK -> {
+                val existingApk = _uiState.value.apkList.firstOrNull { it.file.absolutePath == item.path }
+                if (existingApk != null) {
+                    installApk(existingApk)
+                } else {
+                    val tempApk = ApkItem(
+                        file = item.file,
+                        fileName = item.name,
+                        appLabel = item.file.nameWithoutExtension,
+                        packageName = "",
+                        versionName = "1.0",
+                        versionCode = 1L,
+                        sizeBytes = item.sizeBytes,
+                        sizeFormatted = item.sizeFormatted,
+                        lastModified = item.lastModified,
+                        icon = null,
+                        uri = item.uri
+                    )
+                    installApk(tempApk)
+                }
+            }
+            RecentFileType.DOCUMENT -> {
+                val doc = DocItem(
+                    file = item.file,
+                    name = item.name,
+                    extension = item.extension,
+                    sizeBytes = item.sizeBytes,
+                    sizeFormatted = item.sizeFormatted,
+                    lastModified = item.lastModified,
+                    category = DocCategory.ALL,
+                    uri = item.uri
+                )
+                openDocument(doc)
+            }
+            else -> {
+                recentRepository.openExternal(item)
+            }
+        }
+    }
+
+    fun closeAudioPlayer() {
+        _uiState.update { it.copy(activeAudioItem = null) }
+    }
+
+    fun confirmDeleteRecent(item: RecentFileItem?) {
+        _uiState.update {
+            it.copy(recentToDelete = item, isDeleteRecentDialogVisible = item != null)
+        }
+    }
+
+    fun executeDeleteRecent() {
+        val item = _uiState.value.recentToDelete ?: return
+        viewModelScope.launch {
+            recentRepository.deleteFile(item.file)
+            _uiState.update { it.copy(recentToDelete = null, isDeleteRecentDialogVisible = false) }
+            loadRecents()
+            loadMedia()
+            loadApks()
+            loadDocs()
         }
     }
 
