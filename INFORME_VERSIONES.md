@@ -1,7 +1,7 @@
 # 📋 HISTORIAL Y CONTROL DE VERSIONES
 > **Proyecto:** FlashGallery  
 > **Autor:** WoRFReD • **Canal:** FlashChip (https://youtube.com/@flashchiped)  
-> **Versión Actual:** 1.28 • **Código:** 128 • **Fecha de Inicio:** 14/10/2026  
+> **Versión Actual:** 1.29 • **Código:** 129 • **Fecha de Inicio:** 14/10/2026  
 > **Ubicación:** C:\APPs_Atigravity\FlashGallery_APK  
 
 ---
@@ -13,6 +13,15 @@ Cada nueva versión debe documentar sus modificaciones usando estos identificado
 * 🔴 **[CORRECCION]**: Solución de bugs, crashes, cierres inesperados o fallos de compilación.
 * 🔵 **[OPTIMIZACION]**: Reducción de tiempos de carga, memoria, peso de APK o rendimiento.
 * 🟣 **[SEGURIDAD]**: Permisos de Android, firmas, certificados o compatibilidad.
+
+---
+
+## 🚀 Versión 1.29 (Código: 129) — 16/12/2026
+### *Corrección de precisión y seguimiento 1:1 en la barra de tiempo de vídeos*
+
+* 🔴 **[CORRECCION]**: Sustitución del `Slider` estándar por una barra de tiempo táctil personalizada (`Canvas` + `awaitEachGesture`) que sigue el dedo 1:1 sin cortes y actualiza el fotograma del vídeo en vivo mientras arrastras.
+* 🔴 **[CORRECCION]**: Eliminación definitiva del conflicto con el scroll lateral (`HorizontalPager`): área táctil ampliada a `44.dp` de altura y escudo táctil en toda la barra inferior para que tocar o arrastrar cerca de la barra jamás pase accidentalmente al siguiente vídeo o foto.
+* 🟡 **[INTERFAZ]**: Feedback visual Cyberpunk al arrastrar: el punto y la pista se amplían suavemente con un halo neón `FlashCyan` mientras ajustas el segundo exacto.
 
 ---
 

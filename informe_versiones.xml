@@ -6,8 +6,8 @@
         <Autor>WoRFReD</Autor>
         <Canal>FlashChip</Canal>
         <FechaCreacion>Octubre 2026</FechaCreacion>
-        <VersionActual>1.28</VersionActual>
-        <VersionCodeActual>128</VersionCodeActual>
+        <VersionActual>1.29</VersionActual>
+        <VersionCodeActual>129</VersionCodeActual>
         <UbicacionProyecto>C:\APPs_Atigravity\FlashGallery_APK</UbicacionProyecto>
     </Proyecto>
 
@@ -375,6 +375,18 @@
                 <Cambio tipo="nueva_funcion">Reproductor nativo de Audios (AudioPlayerDialog) con ExoPlayer para escuchar notas de voz .opus/.ogg/.m4a/.mp3 y moverlas al instante.</Cambio>
                 <Cambio tipo="nueva_funcion">Mover a carpeta universal en APKs, Documentos y Recientes, incluyendo carpetas Documents, Download, Music, DCIM, Pictures, Movies y directorios personalizados de raíz.</Cambio>
                 <Cambio tipo="optimizacion">Indexación inmediata en MediaScannerConnection preservando la fecha original tras mover cualquier tipo de archivo.</Cambio>
+            </Cambios>
+        </Version>
+        <!-- ========================================== -->
+        <!-- Versión 1.29                               -->
+        <!-- ========================================== -->
+        <Version id="1.29" codigo="129">
+            <Fecha>16/12/2026</Fecha>
+            <Titulo>Corrección de precisión y seguimiento 1:1 en la barra de tiempo de vídeos</Titulo>
+            <Cambios>
+                <Cambio tipo="correccion">Sustitución del Slider estándar por una barra de tiempo táctil personalizada (Canvas + awaitEachGesture) con seguimiento 1:1 del dedo y previsualización en vivo del fotograma al arrastrar.</Cambio>
+                <Cambio tipo="correccion">Escudo táctil en toda la barra inferior y área de toque ampliada a 44dp para evitar que tocar o deslizar cerca de la barra active el paso al vídeo o foto siguiente.</Cambio>
+                <Cambio tipo="interfaz">Efecto visual Cyberpunk con halo neón FlashCyan y engrosamiento dinámico de la pista durante el arrastre.</Cambio>
             </Cambios>
         </Version>
     </HistorialVersiones>

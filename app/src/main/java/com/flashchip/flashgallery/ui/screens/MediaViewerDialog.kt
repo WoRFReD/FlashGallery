@@ -1,4 +1,4 @@
-// Version 1.28 - FlashGallery
+// Version 1.29 - FlashGallery
 // Developed for FlashChip by WoRFReD
 
 package com.flashchip.flashgallery.ui.screens
@@ -17,6 +17,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -88,6 +89,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -1074,7 +1076,8 @@ private fun VideoPlayerPage(
             }
         }
 
-        // Barra inferior de progreso (Seekbar Cyberpunk) para desplazarse en el tiempo
+        // Barra inferior de progreso (Seekbar Cyberpunk de precisión)
+        // Consume todos los gestos horizontales para que nunca se active el scroll del HorizontalPager
         AnimatedVisibility(
             visible = showControls || !isPlaying,
             enter = fadeIn() + slideInVertically(initialOffsetY = { it }),
@@ -1085,14 +1088,30 @@ private fun VideoPlayerPage(
         ) {
             val safeDuration = durationMs.coerceAtLeast(1L)
             val displayedPos = if (isScrubbing) scrubPositionMs else currentPositionMs.coerceIn(0L, safeDuration)
+            val progressFraction = (displayedPos.toFloat() / safeDuration.toFloat()).coerceIn(0f, 1f)
 
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 16.dp),
+                    .padding(horizontal = 12.dp, vertical = 18.dp)
+                    // Escudo táctil: absorbe cualquier arrastre horizontal en la zona de la barra
+                    // para que un toque impreciso jamás pase al vídeo/foto siguiente
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false)
+                            do {
+                                val event = awaitPointerEvent()
+                                event.changes.forEach { change ->
+                                    if (change.position != change.previousPosition) {
+                                        change.consume()
+                                    }
+                                }
+                            } while (event.changes.any { it.pressed })
+                        }
+                    },
                 shape = RoundedCornerShape(18.dp),
-                color = SurfaceDark.copy(alpha = 0.88f),
-                border = BorderStroke(1.dp, BorderDark)
+                color = SurfaceDark.copy(alpha = 0.90f),
+                border = BorderStroke(1.dp, if (isScrubbing) FlashCyan else BorderDark)
             ) {
                 Row(
                     modifier = Modifier
@@ -1102,7 +1121,7 @@ private fun VideoPlayerPage(
                 ) {
                     IconButton(
                         onClick = { togglePlayPause() },
-                        modifier = Modifier.size(36.dp)
+                        modifier = Modifier.size(38.dp)
                     ) {
                         Icon(
                             imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
@@ -1119,31 +1138,98 @@ private fun VideoPlayerPage(
                         fontWeight = FontWeight.Bold
                     )
 
-                    Slider(
-                        value = displayedPos.toFloat(),
-                        onValueChange = { newVal ->
-                            if (!isScrubbing) {
-                                isScrubbing = true
-                                onScrubbingChanged(true)
-                            }
-                            scrubPositionMs = newVal.toLong()
-                        },
-                        onValueChangeFinished = {
-                            exoPlayer.seekTo(scrubPositionMs)
-                            currentPositionMs = scrubPositionMs
-                            isScrubbing = false
-                            onScrubbingChanged(false)
-                        },
-                        valueRange = 0f..safeDuration.toFloat(),
-                        colors = SliderDefaults.colors(
-                            thumbColor = FlashCyan,
-                            activeTrackColor = FlashCyan,
-                            inactiveTrackColor = BorderDark
-                        ),
+                    // Seekbar táctil custom con área de toque amplia (44.dp) y seguimiento 1:1 del dedo
+                    Box(
                         modifier = Modifier
                             .weight(1f)
-                            .padding(horizontal = 8.dp)
-                    )
+                            .height(44.dp)
+                            .padding(horizontal = 10.dp)
+                            .pointerInput(safeDuration) {
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    down.consume()
+
+                                    val trackWidth = size.width.toFloat().coerceAtLeast(1f)
+                                    val initialFraction = (down.position.x / trackWidth).coerceIn(0f, 1f)
+                                    var targetMs = (initialFraction * safeDuration).toLong()
+
+                                    isScrubbing = true
+                                    scrubPositionMs = targetMs
+                                    var lastSeekWallTime = System.currentTimeMillis()
+                                    exoPlayer.seekTo(targetMs)
+
+                                    do {
+                                        val event = awaitPointerEvent()
+                                        val pointer = event.changes.firstOrNull { it.id == down.id }
+                                            ?: event.changes.firstOrNull()
+                                        if (pointer != null) {
+                                            pointer.consume()
+                                            val frac = (pointer.position.x / trackWidth).coerceIn(0f, 1f)
+                                            targetMs = (frac * safeDuration).toLong()
+                                            scrubPositionMs = targetMs
+
+                                            // Previsualización en vivo del fotograma mientras arrastras (throttled ~100ms)
+                                            val now = System.currentTimeMillis()
+                                            if (now - lastSeekWallTime >= 100L) {
+                                                exoPlayer.seekTo(targetMs)
+                                                lastSeekWallTime = now
+                                            }
+                                        }
+                                    } while (event.changes.any { it.pressed })
+
+                                    exoPlayer.seekTo(targetMs)
+                                    currentPositionMs = targetMs
+                                    isScrubbing = false
+                                }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(28.dp)
+                        ) {
+                            val centerY = size.height / 2f
+                            val trackHeight = if (isScrubbing) 6.dp.toPx() else 4.dp.toPx()
+                            val thumbX = (progressFraction * size.width).coerceIn(0f, size.width)
+
+                            // Pista inactiva
+                            drawLine(
+                                color = BorderDark,
+                                start = Offset(0f, centerY),
+                                end = Offset(size.width, centerY),
+                                strokeWidth = trackHeight,
+                                cap = StrokeCap.Round
+                            )
+
+                            // Pista activa (FlashCyan)
+                            if (thumbX > 0f) {
+                                drawLine(
+                                    color = FlashCyan,
+                                    start = Offset(0f, centerY),
+                                    end = Offset(thumbX, centerY),
+                                    strokeWidth = trackHeight,
+                                    cap = StrokeCap.Round
+                                )
+                            }
+
+                            // Halo luminoso al arrastrar
+                            if (isScrubbing) {
+                                drawCircle(
+                                    color = FlashCyan.copy(alpha = 0.28f),
+                                    radius = 14.dp.toPx(),
+                                    center = Offset(thumbX, centerY)
+                                )
+                            }
+
+                            // Punto / Thumb principal
+                            drawCircle(
+                                color = FlashCyan,
+                                radius = if (isScrubbing) 9.dp.toPx() else 7.dp.toPx(),
+                                center = Offset(thumbX, centerY)
+                            )
+                        }
+                    }
 
                     Text(
                         text = formatVideoTime(durationMs),
