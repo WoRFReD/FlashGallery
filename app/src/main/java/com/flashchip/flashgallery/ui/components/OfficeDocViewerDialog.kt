@@ -1,4 +1,4 @@
-// Version 1.15 - FlashGallery
+// Version 1.30 - FlashGallery
 // Developed for FlashChip by WoRFReD
 
 package com.flashchip.flashgallery.ui.components
@@ -10,8 +10,11 @@ import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,10 +22,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,6 +43,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Article
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
@@ -44,9 +51,11 @@ import androidx.compose.material.icons.filled.CoPresent
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.TableChart
+import androidx.compose.material.icons.filled.ZoomIn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -54,6 +63,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRowDefaults
@@ -61,7 +72,9 @@ import androidx.compose.material3.TabRowDefaults.tabIndicatorOffset
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,26 +83,40 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
+import com.flashchip.flashgallery.data.DocPage
 import com.flashchip.flashgallery.data.DocParagraph
+import com.flashchip.flashgallery.data.DocTableCell
+import com.flashchip.flashgallery.data.DocTextRun
 import com.flashchip.flashgallery.data.OfficeContent
 import com.flashchip.flashgallery.data.OfficeDocumentParser
 import com.flashchip.flashgallery.data.SheetData
 import com.flashchip.flashgallery.data.SlideData
+import java.io.File
 import com.flashchip.flashgallery.model.DocItem
 import com.flashchip.flashgallery.ui.theme.BgDark
 import com.flashchip.flashgallery.ui.theme.BorderDark
@@ -129,11 +156,11 @@ fun OfficeDocViewerDialog(
 
     val lazyListState = rememberLazyListState()
 
-    // Carga y análisis asíncrono del archivo Office
+    // Carga y análisis asíncrono del archivo Office (extrayendo imágenes DOCX en caché)
     LaunchedEffect(doc.file) {
         isLoading = true
         withContext(Dispatchers.IO) {
-            officeContent = OfficeDocumentParser.parse(doc)
+            officeContent = OfficeDocumentParser.parse(doc, context.cacheDir)
         }
         isLoading = false
     }
@@ -396,7 +423,9 @@ fun OfficeDocViewerDialog(
 }
 
 /**
- * Vista para documentos de texto (Word .docx, .odt, .rtf)
+ * Vista paginada estilo PDF para documentos de Word (.docx, .odt, .rtf)
+ * Renderiza hojas blancas A4 con paginación real, fotos/diagramas embebidos,
+ * tablas ricas con bordes y zoom interactivo.
  */
 @Composable
 private fun WordDocumentView(
@@ -405,103 +434,618 @@ private fun WordDocumentView(
     themeColor: Color,
     onOpenExternal: () -> Unit
 ) {
-    SelectionContainer {
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(BgDark),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            // Ficha de estadísticas
-            item {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(SurfaceDark)
-                        .border(1.dp, BorderDark, RoundedCornerShape(10.dp))
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "📖 ${content.paragraphs.size} párrafos • ~${content.wordCount} palabras",
-                        color = TextSecondary,
-                        fontSize = 12.sp
-                    )
-                    if (content.tableCount > 0) {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val listState = rememberLazyListState()
+
+    val pages: List<DocPage> = remember(content) {
+        if (content.pages.isNotEmpty()) {
+            content.pages
+        } else if (content.paragraphs.isNotEmpty()) {
+            listOf(DocPage(pageNumber = 1, blocks = content.paragraphs))
+        } else {
+            emptyList()
+        }
+    }
+
+    var zoomScale by remember { mutableFloatStateOf(1f) }
+    var showJumpSlider by remember { mutableStateOf(false) }
+    var lightboxImagePath by remember { mutableStateOf<String?>(null) }
+
+    val currentPageIndex by remember(pages.size) {
+        derivedStateOf {
+            // Índice 0 es la ficha de estadísticas superior; las páginas empiezan en índice 1
+            (listState.firstVisibleItemIndex - 1).coerceIn(0, (pages.size - 1).coerceAtLeast(0))
+        }
+    }
+
+    // Si el usuario busca un término, saltar automáticamente a la primera página que lo contiene
+    LaunchedEffect(searchQuery) {
+        if (searchQuery.length >= 2 && pages.isNotEmpty()) {
+            val matchPageIdx = pages.indexOfFirst { page ->
+                page.blocks.any { b ->
+                    b.text.contains(searchQuery, ignoreCase = true) ||
+                        b.tableRows.any { r -> r.any { c -> c.contains(searchQuery, ignoreCase = true) } }
+                }
+            }
+            if (matchPageIdx >= 0) {
+                listState.animateScrollToItem(matchPageIdx + 1)
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color(0xFF141820))
+    ) {
+        SelectionContainer {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(
+                    start = 10.dp,
+                    end = 10.dp,
+                    top = 10.dp,
+                    bottom = 86.dp
+                ),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                // Ficha resumen compacta
+                item(key = "stats_header") {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(SurfaceDark)
+                            .border(1.dp, BorderDark, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
-                            text = "📊 ${content.tableCount} tablas",
+                            text = "📄 ${pages.size} pág. • ~${content.wordCount} palabras",
+                            color = TextSecondary,
+                            fontSize = 11.5.sp
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (content.imageCount > 0) {
+                                Text(
+                                    text = "🖼️ ${content.imageCount}",
+                                    color = FlashAmber,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                            if (content.tableCount > 0) {
+                                Text(
+                                    text = "📊 ${content.tableCount} tablas",
+                                    color = FlashCyan,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Hojas blancas paginadas estilo PDF
+                itemsIndexed(pages, key = { _, page -> "page_${page.pageNumber}" }) { _, page ->
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 420.dp),
+                        shape = RoundedCornerShape(4.dp),
+                        color = Color.White,
+                        shadowElevation = 6.dp,
+                        border = BorderStroke(0.5.dp, Color(0xFFD0D7DE))
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 18.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            page.blocks.forEach { block ->
+                                if (block.isTable && (block.richTableRows.isNotEmpty() || block.tableRows.isNotEmpty())) {
+                                    PaperTableView(
+                                        richRows = block.richTableRows,
+                                        plainRows = block.tableRows,
+                                        searchQuery = searchQuery,
+                                        themeColor = themeColor,
+                                        zoomScale = zoomScale,
+                                        onImageClick = { path -> lightboxImagePath = path }
+                                    )
+                                } else {
+                                    // Imágenes embebidas en el párrafo
+                                    if (block.images.isNotEmpty()) {
+                                        block.images.forEach { img ->
+                                            val imgFile = File(img.filePath)
+                                            if (imgFile.exists()) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(vertical = 4.dp),
+                                                    contentAlignment = when (block.alignment) {
+                                                        "right" -> Alignment.CenterEnd
+                                                        "left" -> Alignment.CenterStart
+                                                        else -> Alignment.Center
+                                                    }
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .fillMaxWidth(img.widthFraction.coerceIn(0.35f, 1f))
+                                                            .clip(RoundedCornerShape(4.dp))
+                                                            .background(Color(0xFFF8F9FA))
+                                                            .border(0.5.dp, Color(0xFFE0E0E0), RoundedCornerShape(4.dp))
+                                                            .clickable { lightboxImagePath = img.filePath }
+                                                    ) {
+                                                        val imgMod = if (img.aspectRatio != null) {
+                                                            Modifier
+                                                                .fillMaxWidth()
+                                                                .aspectRatio(img.aspectRatio)
+                                                        } else {
+                                                            Modifier
+                                                                .fillMaxWidth()
+                                                                .heightIn(min = 120.dp, max = 380.dp)
+                                                        }
+                                                        AsyncImage(
+                                                            model = ImageRequest.Builder(context)
+                                                                .data(imgFile)
+                                                                .crossfade(true)
+                                                                .build(),
+                                                            contentDescription = "Imagen del documento",
+                                                            contentScale = ContentScale.Fit,
+                                                            modifier = imgMod
+                                                        )
+                                                        // Icono sutil de lupa para indicar que se puede ampliar
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .align(Alignment.BottomEnd)
+                                                                .padding(6.dp)
+                                                                .clip(CircleShape)
+                                                                .background(Color.Black.copy(alpha = 0.45f))
+                                                                .padding(4.dp)
+                                                        ) {
+                                                            Icon(
+                                                                imageVector = Icons.Default.ZoomIn,
+                                                                contentDescription = "Ampliar imagen",
+                                                                tint = Color.White,
+                                                                modifier = Modifier.size(14.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Texto con estilos originales (negrita, cursiva, subrayado, color, tamaño, alineación)
+                                    if (block.text.isNotBlank()) {
+                                        val textAlign = when (block.alignment) {
+                                            "center" -> TextAlign.Center
+                                            "right" -> TextAlign.End
+                                            "both" -> TextAlign.Justify
+                                            else -> TextAlign.Start
+                                        }
+                                        val baseFontSize = when {
+                                            block.isHeading && block.headingLevel == 1 -> 18f * zoomScale
+                                            block.isHeading && block.headingLevel == 2 -> 15.5f * zoomScale
+                                            block.isHeading -> 14f * zoomScale
+                                            else -> 13f * zoomScale
+                                        }
+                                        val styledText = buildPaperAnnotatedText(
+                                            para = block,
+                                            searchQuery = searchQuery,
+                                            zoomScale = zoomScale
+                                        )
+
+                                        if (block.isHeading) {
+                                            Column(modifier = Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 2.dp)) {
+                                                Text(
+                                                    text = styledText,
+                                                    color = Color(0xFF111827),
+                                                    fontSize = baseFontSize.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    lineHeight = (baseFontSize * 1.35f).sp,
+                                                    textAlign = textAlign,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
+                                                if (block.headingLevel == 1) {
+                                                    Spacer(modifier = Modifier.height(3.dp))
+                                                    HorizontalDivider(color = themeColor.copy(alpha = 0.5f), thickness = 1.5.dp)
+                                                }
+                                            }
+                                        } else if (block.isListItem) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(start = 10.dp, top = 1.dp, bottom = 1.dp)
+                                            ) {
+                                                Text(
+                                                    text = "• ",
+                                                    color = themeColor,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontSize = baseFontSize.sp
+                                                )
+                                                Text(
+                                                    text = styledText,
+                                                    color = Color(0xFF1F2937),
+                                                    fontSize = baseFontSize.sp,
+                                                    lineHeight = (baseFontSize * 1.45f).sp,
+                                                    textAlign = textAlign,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                        } else {
+                                            Text(
+                                                text = styledText,
+                                                color = Color(0xFF1F2937),
+                                                fontSize = baseFontSize.sp,
+                                                lineHeight = (baseFontSize * 1.45f).sp,
+                                                textAlign = textAlign,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            // Pie de hoja con número de página (estilo PDF)
+                            HorizontalDivider(color = Color(0xFFE5E7EB), thickness = 0.5.dp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                Text(
+                                    text = "Página ${page.pageNumber} de ${pages.size}",
+                                    color = Color(0xFF6B7280),
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Pie con acceso rápido a editor externo
+                item(key = "external_footer") {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Button(
+                        onClick = onOpenExternal,
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(containerColor = SurfaceDarkVariant)
+                    ) {
+                        Icon(Icons.Default.OpenInNew, contentDescription = null, tint = FlashCyan, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Abrir en Word / Office externo", color = TextPrimary, fontSize = 13.sp)
+                    }
+                }
+            }
+        }
+
+        // Pastilla flotante inferior estilo PDF con salto rápido de página y zoom
+        if (pages.isNotEmpty()) {
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                AnimatedVisibility(
+                    visible = showJumpSlider && pages.size > 1,
+                    enter = fadeIn(),
+                    exit = fadeOut()
+                ) {
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        color = SurfaceDark.copy(alpha = 0.95f),
+                        border = BorderStroke(1.dp, FlashCyan.copy(alpha = 0.6f))
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Pág. ${currentPageIndex + 1}",
+                                color = FlashCyan,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Slider(
+                                value = currentPageIndex.toFloat(),
+                                onValueChange = { target ->
+                                    val idx = target.toInt().coerceIn(0, pages.size - 1)
+                                    coroutineScope.launch {
+                                        listState.scrollToItem(idx + 1)
+                                    }
+                                },
+                                valueRange = 0f..(pages.size - 1).coerceAtLeast(1).toFloat(),
+                                colors = SliderDefaults.colors(
+                                    thumbColor = FlashCyan,
+                                    activeTrackColor = FlashCyan,
+                                    inactiveTrackColor = BorderDark
+                                ),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(horizontal = 8.dp)
+                            )
+                            Text(
+                                text = "${pages.size}",
+                                color = TextSecondary,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+                }
+
+                Surface(
+                    shape = RoundedCornerShape(22.dp),
+                    color = SurfaceDark.copy(alpha = 0.93f),
+                    border = BorderStroke(1.dp, FlashCyan.copy(alpha = 0.6f)),
+                    shadowElevation = 6.dp
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        IconButton(
+                            onClick = { zoomScale = (zoomScale - 0.15f).coerceAtLeast(0.75f) },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(Icons.Default.Remove, contentDescription = "Alejar", tint = FlashCyan, modifier = Modifier.size(16.dp))
+                        }
+
+                        Text(
+                            text = "${currentPageIndex + 1} / ${pages.size}" + if (pages.size > 1) " • Salto" else "",
                             color = FlashCyan,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
-            }
-
-            // Párrafos del documento
-            itemsIndexed(content.paragraphs) { _, para ->
-                if (para.isTable && para.tableRows.isNotEmpty()) {
-                    // Render de tabla
-                    OfficeTableView(para.tableRows, searchQuery, themeColor)
-                } else if (para.isHeading) {
-                    // Título / Encabezado
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(top = 10.dp, bottom = 4.dp)
-                    ) {
-                        Box(
+                            fontWeight = FontWeight.Bold,
                             modifier = Modifier
-                                .width(4.dp)
-                                .height(if (para.headingLevel == 1) 22.dp else 18.dp)
-                                .clip(RoundedCornerShape(2.dp))
-                                .background(themeColor)
+                                .clip(RoundedCornerShape(10.dp))
+                                .clickable { if (pages.size > 1) showJumpSlider = !showJumpSlider }
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = highlightSearch(para.text, searchQuery),
-                            color = TextPrimary,
-                            fontSize = if (para.headingLevel == 1) 18.sp else 16.sp,
-                            fontWeight = FontWeight.Bold
-                        )
+
+                        IconButton(
+                            onClick = { zoomScale = (zoomScale + 0.15f).coerceAtMost(1.9f) },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = "Acercar", tint = FlashCyan, modifier = Modifier.size(16.dp))
+                        }
                     }
-                } else if (para.isListItem) {
-                    // Elemento de lista
-                    Row(modifier = Modifier.padding(start = 12.dp, top = 2.dp, bottom = 2.dp)) {
-                        Text("• ", color = themeColor, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                        Text(
-                            text = highlightSearch(para.text, searchQuery),
-                            color = TextPrimary,
-                            fontSize = 14.sp,
-                            lineHeight = 22.sp
-                        )
-                    }
-                } else {
-                    // Párrafo normal
-                    Text(
-                        text = highlightSearch(para.text, searchQuery),
-                        color = TextPrimary,
-                        fontSize = 14.sp,
-                        lineHeight = 22.sp,
-                        modifier = Modifier.padding(vertical = 2.dp)
-                    )
                 }
             }
+        }
 
-            // Pie con sugerencia de edición externa
-            item {
-                Spacer(modifier = Modifier.height(16.dp))
-                Button(
-                    onClick = onOpenExternal,
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = ButtonDefaults.buttonColors(containerColor = SurfaceDarkVariant)
+        // Visor a pantalla completa con pinch-to-zoom para cualquier foto o diagrama del DOCX
+        if (lightboxImagePath != null) {
+            DocxImageZoomDialog(
+                imagePath = lightboxImagePath!!,
+                onDismiss = { lightboxImagePath = null }
+            )
+        }
+    }
+}
+
+/**
+ * Construye el texto enriquecido (negrita, cursiva, subrayado, color, tamaño) sobre papel blanco
+ * aplicando resaltado de búsqueda si hay consulta activa.
+ */
+private fun buildPaperAnnotatedText(
+    para: DocParagraph,
+    searchQuery: String,
+    zoomScale: Float
+): AnnotatedString = buildAnnotatedString {
+    if (para.runs.isNotEmpty()) {
+        for (run in para.runs) {
+            val startIdx = length
+            append(run.text)
+            val endIdx = length
+            val runColor = parseHexColorOrNull(run.colorHex)
+            val style = SpanStyle(
+                fontWeight = if (run.isBold) FontWeight.Bold else null,
+                fontStyle = if (run.isItalic) FontStyle.Italic else null,
+                textDecoration = if (run.isUnderline) TextDecoration.Underline else null,
+                color = runColor ?: Color.Unspecified,
+                fontSize = if (run.fontSizeSp != null) (run.fontSizeSp * zoomScale).sp else androidx.compose.ui.unit.TextUnit.Unspecified
+            )
+            addStyle(style, startIdx, endIdx)
+        }
+    } else {
+        append(para.text)
+    }
+
+    if (searchQuery.isNotBlank()) {
+        val full = toString()
+        var start = 0
+        while (true) {
+            val idx = full.indexOf(searchQuery, start, ignoreCase = true)
+            if (idx == -1) break
+            addStyle(
+                SpanStyle(background = Color(0xFFFFD54F), color = Color.Black, fontWeight = FontWeight.Bold),
+                idx,
+                idx + searchQuery.length
+            )
+            start = idx + searchQuery.length
+        }
+    }
+}
+
+private fun parseHexColorOrNull(hex: String?): Color? {
+    if (hex.isNullOrBlank() || hex.length != 6) return null
+    return try {
+        val parsed = android.graphics.Color.parseColor("#$hex")
+        // Si el color es casi blanco puro, evitar texto invisible sobre papel blanco
+        val r = android.graphics.Color.red(parsed)
+        val g = android.graphics.Color.green(parsed)
+        val b = android.graphics.Color.blue(parsed)
+        if (r > 235 && g > 235 && b > 235) null else Color(parsed)
+    } catch (_: Exception) {
+        null
+    }
+}
+
+/**
+ * Tabla estilo Word sobre hoja blanca con soporte para imágenes dentro de celdas y scroll horizontal.
+ */
+@Composable
+private fun PaperTableView(
+    richRows: List<List<DocTableCell>>,
+    plainRows: List<List<String>>,
+    searchQuery: String,
+    themeColor: Color,
+    zoomScale: Float,
+    onImageClick: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val hScroll = rememberScrollState()
+    val rowsToRender: List<List<DocTableCell>> = remember(richRows, plainRows) {
+        if (richRows.isNotEmpty()) {
+            richRows
+        } else {
+            plainRows.map { row -> row.map { cellText -> DocTableCell(text = cellText) } }
+        }
+    }
+    val maxCols = remember(rowsToRender) { rowsToRender.maxOfOrNull { it.size } ?: 1 }
+    val cellWidth = when {
+        maxCols <= 2 -> 150.dp
+        maxCols == 3 -> 118.dp
+        else -> 105.dp
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .clip(RoundedCornerShape(4.dp))
+            .border(1.dp, Color(0xFFCBD5E1), RoundedCornerShape(4.dp))
+            .horizontalScroll(hScroll)
+    ) {
+        Column {
+            rowsToRender.forEachIndexed { rowIdx, row ->
+                val isHeader = rowIdx == 0 && rowsToRender.size > 1
+                Row(
+                    modifier = Modifier.background(
+                        when {
+                            isHeader -> themeColor.copy(alpha = 0.12f)
+                            rowIdx % 2 == 1 -> Color(0xFFF8FAFC)
+                            else -> Color.White
+                        }
+                    )
                 ) {
-                    Icon(Icons.Default.OpenInNew, contentDescription = null, tint = FlashCyan, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Editar documento en Word / Office", color = TextPrimary, fontSize = 13.sp)
+                    row.forEach { cell ->
+                        val cellBg = parseHexColorOrNull(cell.bgColorHex)
+                        Column(
+                            modifier = Modifier
+                                .width(cellWidth)
+                                .background(cellBg ?: Color.Transparent)
+                                .border(0.5.dp, Color(0xFFCBD5E1))
+                                .padding(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            cell.imagePaths.forEach { imgPath ->
+                                val f = File(imgPath)
+                                if (f.exists()) {
+                                    AsyncImage(
+                                        model = ImageRequest.Builder(context)
+                                            .data(f)
+                                            .crossfade(true)
+                                            .build(),
+                                        contentDescription = "Imagen en tabla",
+                                        contentScale = ContentScale.Fit,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 60.dp, max = 160.dp)
+                                            .clip(RoundedCornerShape(3.dp))
+                                            .clickable { onImageClick(imgPath) }
+                                    )
+                                }
+                            }
+                            if (cell.text.isNotBlank()) {
+                                Text(
+                                    text = highlightSearch(cell.text, searchQuery),
+                                    color = if (isHeader) Color(0xFF0F172A) else Color(0xFF1F2937),
+                                    fontSize = (11.5f * zoomScale).sp,
+                                    lineHeight = (15.5f * zoomScale).sp,
+                                    fontWeight = if (isHeader || cell.isBold) FontWeight.Bold else FontWeight.Normal
+                                )
+                            }
+                        }
+                    }
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Lightbox a pantalla completa con pinch-to-zoom para ampliar cualquier foto o esquema de un DOCX.
+ */
+@Composable
+private fun DocxImageZoomDialog(
+    imagePath: String,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    var scale by remember { mutableFloatStateOf(1f) }
+    var offset by remember { mutableStateOf(Offset.Zero) }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.95f))
+                .pointerInput(Unit) {
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        val nextScale = (scale * zoom).coerceIn(1f, 5f)
+                        scale = nextScale
+                        offset = if (nextScale > 1f) offset + pan else Offset.Zero
+                    }
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            AsyncImage(
+                model = ImageRequest.Builder(context)
+                    .data(File(imagePath))
+                    .build(),
+                contentDescription = "Imagen ampliada",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer(
+                        scaleX = scale,
+                        scaleY = scale,
+                        translationX = offset.x,
+                        translationY = offset.y
+                    )
+            )
+
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(16.dp)
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(SurfaceDark.copy(alpha = 0.85f))
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Close,
+                    contentDescription = "Cerrar imagen",
+                    tint = TextPrimary
+                )
             }
         }
     }

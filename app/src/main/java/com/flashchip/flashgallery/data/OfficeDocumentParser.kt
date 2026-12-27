@@ -1,4 +1,4 @@
-// Version 1.15 - FlashGallery
+// Version 1.30 - FlashGallery
 // Developed for FlashChip by WoRFReD
 
 package com.flashchip.flashgallery.data
@@ -8,6 +8,7 @@ import org.xmlpull.v1.XmlPullParser
 import org.xmlpull.v1.XmlPullParserFactory
 import java.io.BufferedReader
 import java.io.File
+import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.InputStreamReader
 import java.util.zip.ZipFile
@@ -19,7 +20,9 @@ sealed class OfficeContent {
     data class Document(
         val paragraphs: List<DocParagraph>,
         val wordCount: Int,
-        val tableCount: Int
+        val tableCount: Int,
+        val pages: List<DocPage> = emptyList(),
+        val imageCount: Int = 0
     ) : OfficeContent()
 
     /**
@@ -45,13 +48,45 @@ sealed class OfficeContent {
     ) : OfficeContent()
 }
 
+data class DocTextRun(
+    val text: String,
+    val isBold: Boolean = false,
+    val isItalic: Boolean = false,
+    val isUnderline: Boolean = false,
+    val colorHex: String? = null,
+    val fontSizeSp: Float? = null
+)
+
+data class DocImageBlock(
+    val filePath: String,
+    val aspectRatio: Float? = null,
+    val widthFraction: Float = 1f
+)
+
+data class DocTableCell(
+    val text: String,
+    val imagePaths: List<String> = emptyList(),
+    val isBold: Boolean = false,
+    val bgColorHex: String? = null
+)
+
+data class DocPage(
+    val pageNumber: Int,
+    val blocks: List<DocParagraph>
+)
+
 data class DocParagraph(
     val text: String,
     val isHeading: Boolean = false,
     val headingLevel: Int = 0,
     val isListItem: Boolean = false,
     val isTable: Boolean = false,
-    val tableRows: List<List<String>> = emptyList()
+    val tableRows: List<List<String>> = emptyList(),
+    val runs: List<DocTextRun> = emptyList(),
+    val alignment: String = "left",
+    val images: List<DocImageBlock> = emptyList(),
+    val richTableRows: List<List<DocTableCell>> = emptyList(),
+    val isPageBreak: Boolean = false
 )
 
 data class SheetData(
@@ -70,7 +105,7 @@ data class SlideData(
 
 object OfficeDocumentParser {
 
-    fun parse(doc: DocItem): OfficeContent {
+    fun parse(doc: DocItem, cacheDir: File? = null): OfficeContent {
         val file = doc.file
         if (!file.exists() || !file.canRead()) {
             return OfficeContent.FallbackText(
@@ -82,7 +117,7 @@ object OfficeDocumentParser {
         val ext = doc.extension.lowercase()
         return try {
             when (ext) {
-                "docx" -> parseDocx(file)
+                "docx" -> parseDocx(file, cacheDir)
                 "xlsx" -> parseXlsx(file)
                 "pptx" -> parsePptx(file)
                 "odt" -> parseOdt(file)
@@ -99,14 +134,87 @@ object OfficeDocumentParser {
     }
 
     /**
-     * Parser para Microsoft Word moderno (.docx)
-     * Descomprime word/document.xml y extrae títulos, párrafos y tablas.
+     * Parser avanzado para Microsoft Word moderno (.docx)
+     * Extrae relaciones de imágenes (word/_rels/document.xml.rels y word/media),
+     * saltos de página reales (w:br page, w:lastRenderedPageBreak, w:pageBreakBefore, w:sectPr),
+     * estilos de texto (negrita, cursiva, subrayado, color, tamaño, alineación) y tablas ricas con imágenes.
      */
-    private fun parseDocx(file: File): OfficeContent {
+    private fun parseDocx(file: File, cacheDir: File?): OfficeContent {
         ZipFile(file).use { zip ->
             val docEntry = zip.getEntry("word/document.xml")
                 ?: return parseLegacyBinary(file, "docx", "No se encontró word/document.xml")
 
+            // 1. Leer relaciones word/_rels/document.xml.rels para mapear rId -> word/media/imageX.png
+            val relIdToZipPath = HashMap<String, String>()
+            val relsEntry = zip.getEntry("word/_rels/document.xml.rels")
+            if (relsEntry != null) {
+                try {
+                    zip.getInputStream(relsEntry).use { relsIn ->
+                        val relFactory = XmlPullParserFactory.newInstance().apply { isNamespaceAware = true }
+                        val relParser = relFactory.newPullParser()
+                        relParser.setInput(relsIn, "UTF-8")
+                        var ev = relParser.eventType
+                        while (ev != XmlPullParser.END_DOCUMENT) {
+                            if (ev == XmlPullParser.START_TAG && relParser.name?.lowercase() == "relationship") {
+                                val id = relParser.getAttributeValue(null, "Id")
+                                val target = relParser.getAttributeValue(null, "Target")
+                                if (!id.isNullOrBlank() && !target.isNullOrBlank()) {
+                                    val normalized = when {
+                                        target.startsWith("/") -> target.trimStart('/')
+                                        target.startsWith("word/") -> target
+                                        else -> "word/$target"
+                                    }
+                                    relIdToZipPath[id] = normalized
+                                }
+                            }
+                            ev = relParser.next()
+                        }
+                    }
+                } catch (_: Exception) {}
+            }
+
+            // 2. Preparar carpeta de caché para extraer imágenes embebidas
+            val imgCacheDir = if (cacheDir != null) {
+                File(cacheDir, "docx_media_${file.name.hashCode()}_${file.lastModified()}").apply {
+                    if (!exists()) mkdirs()
+                }
+            } else null
+
+            val extractedImageCache = HashMap<String, String>()
+            fun extractMediaForRelId(relId: String?): String? {
+                if (relId.isNullOrBlank() || imgCacheDir == null) return null
+                extractedImageCache[relId]?.let { return it }
+                val zipPath = relIdToZipPath[relId] ?: return null
+                val mediaEntry = zip.getEntry(zipPath) ?: return null
+                val rawName = zipPath.substringAfterLast('/')
+                val safeName = "${relId}_${rawName.replace(Regex("[^a-zA-Z0-9._-]"), "_")}"
+                val outFile = File(imgCacheDir, safeName)
+                if (!outFile.exists() || outFile.length() == 0L) {
+                    try {
+                        zip.getInputStream(mediaEntry).use { input ->
+                            FileOutputStream(outFile).use { output ->
+                                input.copyTo(output)
+                            }
+                        }
+                    } catch (_: Exception) {
+                        return null
+                    }
+                }
+                val absPath = outFile.absolutePath
+                extractedImageCache[relId] = absPath
+                return absPath
+            }
+
+            fun getAttr(parser: XmlPullParser, localName: String): String? {
+                for (i in 0 until parser.attributeCount) {
+                    if (parser.getAttributeName(i).equals(localName, ignoreCase = true)) {
+                        return parser.getAttributeValue(i)
+                    }
+                }
+                return null
+            }
+
+            // 3. Parsear word/document.xml completo
             zip.getInputStream(docEntry).use { input ->
                 val factory = XmlPullParserFactory.newInstance().apply { isNamespaceAware = true }
                 val parser = factory.newPullParser()
@@ -115,18 +223,69 @@ object OfficeDocumentParser {
                 val paragraphs = mutableListOf<DocParagraph>()
                 var totalWords = 0
                 var tableCount = 0
+                var imageCount = 0
 
                 var inParagraph = false
-                var inTable = false
-                var inTableRow = false
+                var inRun = false
+                var inRunProps = false
+                var inParaProps = false
+                var tableDepth = 0
                 var inTableCell = false
 
                 var currentHeadingLevel = 0
                 var isListItem = false
+                var currentAlignment = "left"
+                var hasPageBreakBefore = false
+                var hasSectBreakInPara = false
+
                 val currentParaText = StringBuilder()
+                val currentRuns = mutableListOf<DocTextRun>()
+                val currentParaImages = mutableListOf<DocImageBlock>()
+
+                // Estado del run actual
+                var runBold = false
+                var runItalic = false
+                var runUnderline = false
+                var runColorHex: String? = null
+                var runFontSizeSp: Float? = null
+                val runTextBuilder = StringBuilder()
+
+                // Últimas dimensiones de dibujo (<wp:extent cx="..." cy="..."/>)
+                var lastDrawingAspect: Float? = null
+                var lastDrawingWidthFraction = 1f
+
+                // Estado de tabla actual (nivel superior)
                 val currentTableRows = mutableListOf<List<String>>()
+                val currentRichTableRows = mutableListOf<List<DocTableCell>>()
                 val currentRowCells = mutableListOf<String>()
+                val currentRichRowCells = mutableListOf<DocTableCell>()
                 val currentCellText = StringBuilder()
+                val currentCellImages = mutableListOf<String>()
+                var currentCellBgHex: String? = null
+                var currentCellBold = false
+
+                fun flushRun() {
+                    if (runTextBuilder.isNotEmpty()) {
+                        val txt = runTextBuilder.toString()
+                        if (inTableCell) {
+                            currentCellText.append(txt)
+                            if (runBold) currentCellBold = true
+                        } else if (inParagraph) {
+                            currentParaText.append(txt)
+                            currentRuns.add(
+                                DocTextRun(
+                                    text = txt,
+                                    isBold = runBold,
+                                    isItalic = runItalic,
+                                    isUnderline = runUnderline,
+                                    colorHex = runColorHex,
+                                    fontSizeSp = runFontSizeSp
+                                )
+                            )
+                        }
+                        runTextBuilder.clear()
+                    }
+                }
 
                 var eventType = parser.eventType
                 while (eventType != XmlPullParser.END_DOCUMENT) {
@@ -139,37 +298,215 @@ object OfficeDocumentParser {
                                     inParagraph = true
                                     currentHeadingLevel = 0
                                     isListItem = false
+                                    currentAlignment = "left"
+                                    hasPageBreakBefore = false
+                                    hasSectBreakInPara = false
                                     currentParaText.clear()
+                                    currentRuns.clear()
+                                    currentParaImages.clear()
+                                    if (inTableCell && currentCellText.isNotEmpty()) {
+                                        currentCellText.append("\n")
+                                    }
                                 }
+                                "ppr" -> inParaProps = true
+                                "r" -> {
+                                    inRun = true
+                                    runBold = false
+                                    runItalic = false
+                                    runUnderline = false
+                                    runColorHex = null
+                                    runFontSizeSp = null
+                                    runTextBuilder.clear()
+                                }
+                                "rpr" -> inRunProps = true
                                 "pstyle" -> {
-                                    val valAttr = parser.getAttributeValue(null, "val")
-                                        ?: parser.getAttributeValue("http://schemas.openxmlformats.org/wordprocessingml/2006/main", "val")
-                                        ?: ""
-                                    val lowerVal = valAttr.lowercase()
-                                    if (lowerVal.contains("heading1") || lowerVal.contains("title") || lowerVal.contains("título1")) {
+                                    val valAttr = (getAttr(parser, "val") ?: "").lowercase()
+                                    if (valAttr.contains("heading1") || valAttr.contains("title") || valAttr.contains("título1") || valAttr == "1") {
                                         currentHeadingLevel = 1
-                                    } else if (lowerVal.contains("heading2") || lowerVal.contains("título2")) {
+                                    } else if (valAttr.contains("heading2") || valAttr.contains("título2") || valAttr == "2") {
                                         currentHeadingLevel = 2
-                                    } else if (lowerVal.contains("heading3") || lowerVal.contains("título3")) {
+                                    } else if (valAttr.contains("heading3") || valAttr.contains("título3") || valAttr == "3") {
                                         currentHeadingLevel = 3
                                     }
                                 }
+                                "jc" -> {
+                                    if (inParaProps) {
+                                        val jcVal = (getAttr(parser, "val") ?: "left").lowercase()
+                                        currentAlignment = when (jcVal) {
+                                            "center" -> "center"
+                                            "right", "end" -> "right"
+                                            "both", "distribute" -> "both"
+                                            else -> "left"
+                                        }
+                                    }
+                                }
                                 "numpr" -> isListItem = true
+                                "pagebreakbefore" -> {
+                                    val v = (getAttr(parser, "val") ?: "true").lowercase()
+                                    if (v != "0" && v != "false") {
+                                        hasPageBreakBefore = true
+                                    }
+                                }
+                                "sectpr" -> {
+                                    if (inParaProps) {
+                                        hasSectBreakInPara = true
+                                    }
+                                }
+                                "b" -> {
+                                    if (inRunProps) {
+                                        val v = (getAttr(parser, "val") ?: "true").lowercase()
+                                        runBold = (v != "0" && v != "false")
+                                    }
+                                }
+                                "i" -> {
+                                    if (inRunProps) {
+                                        val v = (getAttr(parser, "val") ?: "true").lowercase()
+                                        runItalic = (v != "0" && v != "false")
+                                    }
+                                }
+                                "u" -> {
+                                    if (inRunProps) {
+                                        val v = (getAttr(parser, "val") ?: "single").lowercase()
+                                        runUnderline = (v != "none" && v != "0" && v != "false")
+                                    }
+                                }
+                                "color" -> {
+                                    if (inRunProps) {
+                                        val v = getAttr(parser, "val")
+                                        if (!v.isNullOrBlank() && !v.equals("auto", ignoreCase = true) && v.length == 6) {
+                                            runColorHex = v
+                                        }
+                                    }
+                                }
+                                "sz" -> {
+                                    if (inRunProps) {
+                                        val halfPts = getAttr(parser, "val")?.toFloatOrNull()
+                                        if (halfPts != null && halfPts > 0f) {
+                                            runFontSizeSp = (halfPts / 2f).coerceIn(8f, 32f)
+                                        }
+                                    }
+                                }
+                                "shd" -> {
+                                    if (inTableCell) {
+                                        val fill = getAttr(parser, "fill")
+                                        if (!fill.isNullOrBlank() && !fill.equals("auto", ignoreCase = true) && fill.length == 6) {
+                                            currentCellBgHex = fill
+                                        }
+                                    }
+                                }
+                                "br" -> {
+                                    val brType = (getAttr(parser, "type") ?: "").lowercase()
+                                    if (brType == "page" && tableDepth == 0) {
+                                        flushRun()
+                                        paragraphs.add(DocParagraph(text = "", isPageBreak = true))
+                                    } else if (inRun) {
+                                        runTextBuilder.append("\n")
+                                    }
+                                }
+                                "lastrenderedpagebreak" -> {
+                                    if (tableDepth == 0) {
+                                        flushRun()
+                                        if (currentParaText.isNotBlank() || currentParaImages.isNotEmpty()) {
+                                            // Volcar lo acumulado antes del salto de página
+                                            val textBefore = currentParaText.toString().trim()
+                                            paragraphs.add(
+                                                DocParagraph(
+                                                    text = textBefore,
+                                                    isHeading = currentHeadingLevel > 0,
+                                                    headingLevel = currentHeadingLevel,
+                                                    isListItem = isListItem,
+                                                    runs = currentRuns.toList(),
+                                                    alignment = currentAlignment,
+                                                    images = currentParaImages.toList()
+                                                )
+                                            )
+                                            if (textBefore.isNotEmpty()) {
+                                                totalWords += textBefore.split(Regex("\\s+")).size
+                                            }
+                                            currentParaText.clear()
+                                            currentRuns.clear()
+                                            currentParaImages.clear()
+                                        }
+                                        paragraphs.add(DocParagraph(text = "", isPageBreak = true))
+                                    }
+                                }
+                                "tab" -> {
+                                    if (inRun) runTextBuilder.append("    ")
+                                }
+                                "extent" -> {
+                                    val cx = getAttr(parser, "cx")?.toLongOrNull()
+                                    val cy = getAttr(parser, "cy")?.toLongOrNull()
+                                    if (cx != null && cy != null && cx > 0L && cy > 0L) {
+                                        lastDrawingAspect = (cx.toFloat() / cy.toFloat()).coerceIn(0.2f, 5f)
+                                        // 5943600 EMU ≈ 6.5 pulgadas (ancho útil de una hoja A4 con márgenes)
+                                        lastDrawingWidthFraction = (cx.toFloat() / 5943600f).coerceIn(0.25f, 1f)
+                                    }
+                                }
+                                "blip" -> {
+                                    val embedId = getAttr(parser, "embed") ?: getAttr(parser, "link")
+                                    val extractedPath = extractMediaForRelId(embedId)
+                                    if (extractedPath != null) {
+                                        imageCount++
+                                        if (inTableCell) {
+                                            currentCellImages.add(extractedPath)
+                                        } else {
+                                            currentParaImages.add(
+                                                DocImageBlock(
+                                                    filePath = extractedPath,
+                                                    aspectRatio = lastDrawingAspect,
+                                                    widthFraction = lastDrawingWidthFraction
+                                                )
+                                            )
+                                        }
+                                        lastDrawingAspect = null
+                                        lastDrawingWidthFraction = 1f
+                                    }
+                                }
+                                "imagedata" -> {
+                                    val relId = getAttr(parser, "id") ?: getAttr(parser, "href")
+                                    val extractedPath = extractMediaForRelId(relId)
+                                    if (extractedPath != null) {
+                                        imageCount++
+                                        if (inTableCell) {
+                                            currentCellImages.add(extractedPath)
+                                        } else {
+                                            currentParaImages.add(
+                                                DocImageBlock(
+                                                    filePath = extractedPath,
+                                                    aspectRatio = null,
+                                                    widthFraction = 1f
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
                                 "tbl" -> {
-                                    inTable = true
-                                    currentTableRows.clear()
+                                    tableDepth++
+                                    if (tableDepth == 1) {
+                                        currentTableRows.clear()
+                                        currentRichTableRows.clear()
+                                    }
                                 }
                                 "tr" -> {
-                                    inTableRow = true
-                                    currentRowCells.clear()
+                                    if (tableDepth == 1) {
+                                        currentRowCells.clear()
+                                        currentRichRowCells.clear()
+                                    }
                                 }
                                 "tc" -> {
-                                    inTableCell = true
-                                    currentCellText.clear()
+                                    if (tableDepth == 1) {
+                                        inTableCell = true
+                                        currentCellText.clear()
+                                        currentCellImages.clear()
+                                        currentCellBgHex = null
+                                        currentCellBold = false
+                                    }
                                 }
                                 "t" -> {
                                     val text = parser.nextText()
-                                    if (inTableCell) {
+                                    if (inRun) {
+                                        runTextBuilder.append(text)
+                                    } else if (inTableCell) {
                                         currentCellText.append(text)
                                     } else if (inParagraph) {
                                         currentParaText.append(text)
@@ -179,45 +516,75 @@ object OfficeDocumentParser {
                         }
                         XmlPullParser.END_TAG -> {
                             when (tag) {
+                                "ppr" -> inParaProps = false
+                                "rpr" -> inRunProps = false
+                                "r" -> {
+                                    flushRun()
+                                    inRun = false
+                                }
                                 "p" -> {
+                                    flushRun()
                                     inParagraph = false
-                                    if (!inTableCell) {
+                                    if (tableDepth == 0) {
+                                        if (hasPageBreakBefore) {
+                                            paragraphs.add(DocParagraph(text = "", isPageBreak = true))
+                                        }
                                         val text = currentParaText.toString().trim()
-                                        if (text.isNotEmpty()) {
+                                        if (text.isNotEmpty() || currentParaImages.isNotEmpty()) {
                                             paragraphs.add(
                                                 DocParagraph(
                                                     text = text,
                                                     isHeading = currentHeadingLevel > 0,
                                                     headingLevel = currentHeadingLevel,
-                                                    isListItem = isListItem
+                                                    isListItem = isListItem,
+                                                    runs = currentRuns.toList(),
+                                                    alignment = currentAlignment,
+                                                    images = currentParaImages.toList()
                                                 )
                                             )
-                                            totalWords += text.split(Regex("\\s+")).size
+                                            if (text.isNotEmpty()) {
+                                                totalWords += text.split(Regex("\\s+")).size
+                                            }
+                                        }
+                                        if (hasSectBreakInPara) {
+                                            paragraphs.add(DocParagraph(text = "", isPageBreak = true))
                                         }
                                     }
                                 }
                                 "tc" -> {
-                                    inTableCell = false
-                                    currentRowCells.add(currentCellText.toString().trim())
+                                    if (tableDepth == 1) {
+                                        inTableCell = false
+                                        val cellTxt = currentCellText.toString().trim()
+                                        currentRowCells.add(cellTxt)
+                                        currentRichRowCells.add(
+                                            DocTableCell(
+                                                text = cellTxt,
+                                                imagePaths = currentCellImages.toList(),
+                                                isBold = currentCellBold,
+                                                bgColorHex = currentCellBgHex
+                                            )
+                                        )
+                                    }
                                 }
                                 "tr" -> {
-                                    inTableRow = false
-                                    if (currentRowCells.isNotEmpty()) {
+                                    if (tableDepth == 1 && currentRowCells.isNotEmpty()) {
                                         currentTableRows.add(currentRowCells.toList())
+                                        currentRichTableRows.add(currentRichRowCells.toList())
                                     }
                                 }
                                 "tbl" -> {
-                                    inTable = false
-                                    if (currentTableRows.isNotEmpty()) {
+                                    if (tableDepth == 1 && currentTableRows.isNotEmpty()) {
                                         tableCount++
                                         paragraphs.add(
                                             DocParagraph(
                                                 text = "Tabla (${currentTableRows.size} filas)",
                                                 isTable = true,
-                                                tableRows = currentTableRows.toList()
+                                                tableRows = currentTableRows.toList(),
+                                                richTableRows = currentRichTableRows.toList()
                                             )
                                         )
                                     }
+                                    if (tableDepth > 0) tableDepth--
                                 }
                             }
                         }
@@ -229,13 +596,76 @@ object OfficeDocumentParser {
                     return parseGenericText(file)
                 }
 
+                // 4. Construir páginas reales a partir de saltos de página o auto-paginación A4 inteligente
+                val pages = buildPaginatedDocument(paragraphs)
+
                 return OfficeContent.Document(
-                    paragraphs = paragraphs,
+                    paragraphs = paragraphs.filterNot { it.isPageBreak },
                     wordCount = totalWords,
-                    tableCount = tableCount
+                    tableCount = tableCount,
+                    pages = pages,
+                    imageCount = imageCount
                 )
             }
         }
+    }
+
+    /**
+     * Divide los bloques del documento en hojas paginadas (estilo PDF/Word).
+     * Respeta los saltos de página reales del DOCX; si el archivo no trae saltos,
+     * aplica auto-paginación equilibrada por altura visual estimada.
+     */
+    private fun buildPaginatedDocument(blocks: List<DocParagraph>): List<DocPage> {
+        val rawPages = mutableListOf<MutableList<DocParagraph>>()
+        var current = mutableListOf<DocParagraph>()
+
+        for (block in blocks) {
+            if (block.isPageBreak) {
+                if (current.isNotEmpty()) {
+                    rawPages.add(current)
+                    current = mutableListOf()
+                }
+            } else {
+                current.add(block)
+            }
+        }
+        if (current.isNotEmpty()) {
+            rawPages.add(current)
+        }
+
+        // Si el DOCX ya tenía saltos de página reales (más de 1 página), respetarlos
+        if (rawPages.size > 1) {
+            return rawPages.mapIndexed { idx, pageBlocks ->
+                DocPage(pageNumber = idx + 1, blocks = pageBlocks)
+            }
+        }
+
+        // Auto-paginación inteligente tipo A4 cuando el documento no trae saltos explícitos
+        val allBlocks = rawPages.firstOrNull() ?: return emptyList()
+        val autoPages = mutableListOf<DocPage>()
+        var pageBlocks = mutableListOf<DocParagraph>()
+        var weight = 0f
+        val maxPageWeight = 32f
+
+        for (block in allBlocks) {
+            val blockWeight = when {
+                block.isTable -> (block.richTableRows.size.coerceAtLeast(block.tableRows.size) * 2.2f).coerceAtMost(24f)
+                block.images.isNotEmpty() -> (block.images.size * 10f) + (block.text.length / 80f)
+                block.isHeading -> 2.5f
+                else -> (1.2f + (block.text.length / 75f)).coerceAtMost(14f)
+            }
+            if (pageBlocks.isNotEmpty() && weight + blockWeight > maxPageWeight) {
+                autoPages.add(DocPage(pageNumber = autoPages.size + 1, blocks = pageBlocks))
+                pageBlocks = mutableListOf()
+                weight = 0f
+            }
+            pageBlocks.add(block)
+            weight += blockWeight
+        }
+        if (pageBlocks.isNotEmpty()) {
+            autoPages.add(DocPage(pageNumber = autoPages.size + 1, blocks = pageBlocks))
+        }
+        return autoPages
     }
 
     /**

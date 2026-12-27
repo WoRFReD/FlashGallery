@@ -1,7 +1,7 @@
 # 📋 HISTORIAL Y CONTROL DE VERSIONES
 > **Proyecto:** FlashGallery  
 > **Autor:** WoRFReD • **Canal:** FlashChip (https://youtube.com/@flashchiped)  
-> **Versión Actual:** 1.29 • **Código:** 129 • **Fecha de Inicio:** 14/10/2026  
+> **Versión Actual:** 1.30 • **Código:** 130 • **Fecha de Inicio:** 14/10/2026  
 > **Ubicación:** C:\APPs_Atigravity\FlashGallery_APK  
 
 ---
@@ -13,6 +13,16 @@ Cada nueva versión debe documentar sus modificaciones usando estos identificado
 * 🔴 **[CORRECCION]**: Solución de bugs, crashes, cierres inesperados o fallos de compilación.
 * 🔵 **[OPTIMIZACION]**: Reducción de tiempos de carga, memoria, peso de APK o rendimiento.
 * 🟣 **[SEGURIDAD]**: Permisos de Android, firmas, certificados o compatibilidad.
+
+---
+
+## 🚀 Versión 1.30 (Código: 130) — 27/12/2026
+### *Visor DOCX paginado estilo PDF: hojas blancas, imágenes embebidas, tablas ricas y zoom*
+
+* 🟢 **[NUEVA_FUNCION]**: Extracción y renderizado de imágenes embebidas en archivos DOCX (`word/_rels/document.xml.rels` + `word/media/*`): muestra todas las fotos, diagramas y esquemas técnicos exactamente en su posición original, tanto dentro de párrafos como dentro de celdas de tablas.
+* 🟢 **[NUEVA_FUNCION]**: Visor DOCX paginado estilo PDF: hojas blancas A4 con paginación real (respetando saltos de página `<w:br w:type="page"/>`, `<w:lastRenderedPageBreak/>`, `<w:pageBreakBefore/>` y `<w:sectPr>`, con auto-paginación A4 inteligente si no existen), numeración de página y pastilla flotante Cyberpunk con salto rápido por deslizador y botones de zoom (`-` / `+`).
+* 🟢 **[NUEVA_FUNCION]**: Lightbox con pinch-to-zoom para imágenes del DOCX: toca cualquier foto o diagrama dentro del documento para ampliarlo a pantalla completa hasta 5x.
+* 🟡 **[INTERFAZ]**: Soporte de estilos de texto enriquecido (negrita, cursiva, subrayado, colores, tamaños de fuente y alineación) y tablas estilo Word con bordes definidos y sombreado de cabeceras.
 
 ---
 

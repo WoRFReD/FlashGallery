@@ -6,8 +6,8 @@
         <Autor>WoRFReD</Autor>
         <Canal>FlashChip</Canal>
         <FechaCreacion>Octubre 2026</FechaCreacion>
-        <VersionActual>1.29</VersionActual>
-        <VersionCodeActual>129</VersionCodeActual>
+        <VersionActual>1.30</VersionActual>
+        <VersionCodeActual>130</VersionCodeActual>
         <UbicacionProyecto>C:\APPs_Atigravity\FlashGallery_APK</UbicacionProyecto>
     </Proyecto>
 
@@ -387,6 +387,19 @@
                 <Cambio tipo="correccion">Sustitución del Slider estándar por una barra de tiempo táctil personalizada (Canvas + awaitEachGesture) con seguimiento 1:1 del dedo y previsualización en vivo del fotograma al arrastrar.</Cambio>
                 <Cambio tipo="correccion">Escudo táctil en toda la barra inferior y área de toque ampliada a 44dp para evitar que tocar o deslizar cerca de la barra active el paso al vídeo o foto siguiente.</Cambio>
                 <Cambio tipo="interfaz">Efecto visual Cyberpunk con halo neón FlashCyan y engrosamiento dinámico de la pista durante el arrastre.</Cambio>
+            </Cambios>
+        </Version>
+        <!-- ========================================== -->
+        <!-- Versión 1.30                               -->
+        <!-- ========================================== -->
+        <Version id="1.30" codigo="130">
+            <Fecha>27/12/2026</Fecha>
+            <Titulo>Visor DOCX paginado estilo PDF: hojas blancas, imágenes embebidas, tablas ricas y zoom</Titulo>
+            <Cambios>
+                <Cambio tipo="nueva_funcion">Extracción y renderizado de imágenes embebidas en DOCX (word/media/*) tanto en párrafos como dentro de celdas de tablas, respetando dimensiones y relación de aspecto.</Cambio>
+                <Cambio tipo="nueva_funcion">Visor DOCX paginado estilo PDF con hojas blancas A4, paginación real (saltos de página y lastRenderedPageBreak), numeración de páginas y pastilla flotante con salto rápido y controles de zoom.</Cambio>
+                <Cambio tipo="nueva_funcion">Lightbox a pantalla completa con pinch-to-zoom hasta 5x al tocar cualquier foto o diagrama técnico dentro de un DOCX.</Cambio>
+                <Cambio tipo="interfaz">Renderizado de texto enriquecido (negrita, cursiva, subrayado, colores, tamaños y alineación) y tablas con bordes nítidos y sombreado.</Cambio>
             </Cambios>
         </Version>
     </HistorialVersiones>
