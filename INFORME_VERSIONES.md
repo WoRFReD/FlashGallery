@@ -1,7 +1,7 @@
 # 📋 HISTORIAL Y CONTROL DE VERSIONES
 > **Proyecto:** FlashGallery  
 > **Autor:** WoRFReD • **Canal:** FlashChip (https://youtube.com/@flashchiped)  
-> **Versión Actual:** 1.30 • **Código:** 130 • **Fecha de Inicio:** 14/10/2026  
+> **Versión Actual:** 1.31 • **Código:** 131 • **Fecha de Inicio:** 14/10/2026  
 > **Ubicación:** C:\APPs_Atigravity\FlashGallery_APK  
 
 ---
@@ -13,6 +13,15 @@ Cada nueva versión debe documentar sus modificaciones usando estos identificado
 * 🔴 **[CORRECCION]**: Solución de bugs, crashes, cierres inesperados o fallos de compilación.
 * 🔵 **[OPTIMIZACION]**: Reducción de tiempos de carga, memoria, peso de APK o rendimiento.
 * 🟣 **[SEGURIDAD]**: Permisos de Android, firmas, certificados o compatibilidad.
+
+---
+
+## 🚀 Versión 1.31 (Código: 131) — 28/12/2026
+### *Modo Selector de Archivos (ACTION_GET_CONTENT / ACTION_PICK) para subir fotos y archivos desde cualquier app*
+
+* 🟢 **[NUEVA_FUNCION]**: Nueva `PickerActivity` dedicada al Modo Selector de Android (`ACTION_GET_CONTENT` y `ACTION_PICK` con soporte `CATEGORY_OPENABLE` para `*/*`, `image/*` y `video/*`): permite que **FlashGallery** aparezca directamente como opción al adjuntar o subir fotos, vídeos, audios y documentos desde Antigravity, Chrome, WhatsApp, Telegram y cualquier otra aplicación.
+* 🟢 **[NUEVA_FUNCION]**: Soporte para selección simple (1 toque envía al instante) y selección múltiple (`EXTRA_ALLOW_MULTIPLE` con devolución segura de `ClipData` y `FLAG_GRANT_READ_URI_PERMISSION`), incluyendo pestañas de **Fotos y Vídeos**, **Recientes** y **Documentos** con selección por rango.
+* 🟣 **[SEGURIDAD]**: Actividad independiente sin `singleTask` para garantizar la entrega fiable de resultados (`RESULT_OK`) y conversión automática de rutas a URIs seguros de `FileProvider` / `MediaStore`.
 
 ---
 

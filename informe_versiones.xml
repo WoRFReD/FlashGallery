@@ -6,8 +6,8 @@
         <Autor>WoRFReD</Autor>
         <Canal>FlashChip</Canal>
         <FechaCreacion>Octubre 2026</FechaCreacion>
-        <VersionActual>1.30</VersionActual>
-        <VersionCodeActual>130</VersionCodeActual>
+        <VersionActual>1.31</VersionActual>
+        <VersionCodeActual>131</VersionCodeActual>
         <UbicacionProyecto>C:\APPs_Atigravity\FlashGallery_APK</UbicacionProyecto>
     </Proyecto>
 
@@ -400,6 +400,18 @@
                 <Cambio tipo="nueva_funcion">Visor DOCX paginado estilo PDF con hojas blancas A4, paginación real (saltos de página y lastRenderedPageBreak), numeración de páginas y pastilla flotante con salto rápido y controles de zoom.</Cambio>
                 <Cambio tipo="nueva_funcion">Lightbox a pantalla completa con pinch-to-zoom hasta 5x al tocar cualquier foto o diagrama técnico dentro de un DOCX.</Cambio>
                 <Cambio tipo="interfaz">Renderizado de texto enriquecido (negrita, cursiva, subrayado, colores, tamaños y alineación) y tablas con bordes nítidos y sombreado.</Cambio>
+            </Cambios>
+        </Version>
+        <!-- ========================================== -->
+        <!-- Versión 1.31                               -->
+        <!-- ========================================== -->
+        <Version id="1.31" codigo="131">
+            <Fecha>28/12/2026</Fecha>
+            <Titulo>Modo Selector de Archivos (ACTION_GET_CONTENT / ACTION_PICK) para subir fotos y archivos desde cualquier app</Titulo>
+            <Cambios>
+                <Cambio tipo="nueva_funcion">Nueva PickerActivity dedicada al Modo Selector (ACTION_GET_CONTENT y ACTION_PICK) para que FlashGallery aparezca en el selector de archivos de Antigravity, Chrome, WhatsApp, Telegram y cualquier otra app.</Cambio>
+                <Cambio tipo="nueva_funcion">Soporte de selección simple (1 toque) y selección múltiple (EXTRA_ALLOW_MULTIPLE con ClipData) sobre Fotos y Vídeos, Recientes y Documentos.</Cambio>
+                <Cambio tipo="seguridad">Actividad dedicada con launchMode estándar y entrega de URIs seguros mediante FileProvider/MediaStore con FLAG_GRANT_READ_URI_PERMISSION.</Cambio>
             </Cambios>
         </Version>
     </HistorialVersiones>
