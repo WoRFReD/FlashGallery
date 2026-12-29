@@ -1,4 +1,4 @@
-// Version 1.35 - FlashGallery
+// Version 1.36 - FlashGallery
 // Developed for FlashChip by WoRFReD
 
 package com.flashchip.flashgallery.ui.components
@@ -259,6 +259,10 @@ fun PhotoEditorDialog(
     var docQuad by remember { mutableStateOf(DocumentQuad()) }
     var hasAutoDetectedScanner by remember { mutableStateOf(false) }
     var isProcessingScan by remember { mutableStateOf(false) }
+
+    // Esquina activa siendo arrastrada para mostrar la lupa de precisión en la esquina contraria
+    // (-1 = ninguna, 0 = TL, 1 = TR, 2 = BR, 3 = BL)
+    var activeLoupeCorner by remember { mutableIntStateOf(-1) }
 
     // Helper para calcular el recuadro fijo centrado en pantalla cuando hay proporción fija
     fun calculateFixedCropFrame(canvasSize: Size, ratio: Float, marginPx: Float): Rect {
@@ -568,46 +572,53 @@ fun PhotoEditorDialog(
                                                     }
 
                                                     val minSpan = 0.10f
+                                                    if (activeHandle in 0..3) {
+                                                        activeLoupeCorner = activeHandle
+                                                    }
 
-                                                    do {
-                                                        val event = awaitPointerEvent()
-                                                        val pressedCount = event.changes.count { it.pressed }
-                                                        if (pressedCount == 1 && activeHandle != -1) {
-                                                            val change = event.changes.first()
-                                                            val dx = (change.position.x - change.previousPosition.x) / bounds.width.coerceAtLeast(1f)
-                                                            val dy = (change.position.y - change.previousPosition.y) / bounds.height.coerceAtLeast(1f)
-                                                            change.consume()
+                                                    try {
+                                                        do {
+                                                            val event = awaitPointerEvent()
+                                                            val pressedCount = event.changes.count { it.pressed }
+                                                            if (pressedCount == 1 && activeHandle != -1) {
+                                                                val change = event.changes.first()
+                                                                val dx = (change.position.x - change.previousPosition.x) / bounds.width.coerceAtLeast(1f)
+                                                                val dy = (change.position.y - change.previousPosition.y) / bounds.height.coerceAtLeast(1f)
+                                                                change.consume()
 
-                                                            when (activeHandle) {
-                                                                4 -> {
-                                                                    val w = cropRight - cropLeft
-                                                                    val h = cropBottom - cropTop
-                                                                    val nL = (cropLeft + dx).coerceIn(0f, 1f - w)
-                                                                    val nT = (cropTop + dy).coerceIn(0f, 1f - h)
-                                                                    cropLeft = nL
-                                                                    cropTop = nT
-                                                                    cropRight = nL + w
-                                                                    cropBottom = nT + h
-                                                                }
-                                                                0 -> {
-                                                                    cropLeft = (cropLeft + dx).coerceIn(0f, cropRight - minSpan)
-                                                                    cropTop = (cropTop + dy).coerceIn(0f, cropBottom - minSpan)
-                                                                }
-                                                                1 -> {
-                                                                    cropRight = (cropRight + dx).coerceIn(cropLeft + minSpan, 1f)
-                                                                    cropTop = (cropTop + dy).coerceIn(0f, cropBottom - minSpan)
-                                                                }
-                                                                2 -> {
-                                                                    cropRight = (cropRight + dx).coerceIn(cropLeft + minSpan, 1f)
-                                                                    cropBottom = (cropBottom + dy).coerceIn(cropTop + minSpan, 1f)
-                                                                }
-                                                                3 -> {
-                                                                    cropLeft = (cropLeft + dx).coerceIn(0f, cropRight - minSpan)
-                                                                    cropBottom = (cropBottom + dy).coerceIn(cropTop + minSpan, 1f)
+                                                                when (activeHandle) {
+                                                                    4 -> {
+                                                                        val w = cropRight - cropLeft
+                                                                        val h = cropBottom - cropTop
+                                                                        val nL = (cropLeft + dx).coerceIn(0f, 1f - w)
+                                                                        val nT = (cropTop + dy).coerceIn(0f, 1f - h)
+                                                                        cropLeft = nL
+                                                                        cropTop = nT
+                                                                        cropRight = nL + w
+                                                                        cropBottom = nT + h
+                                                                    }
+                                                                    0 -> {
+                                                                        cropLeft = (cropLeft + dx).coerceIn(0f, cropRight - minSpan)
+                                                                        cropTop = (cropTop + dy).coerceIn(0f, cropBottom - minSpan)
+                                                                    }
+                                                                    1 -> {
+                                                                        cropRight = (cropRight + dx).coerceIn(cropLeft + minSpan, 1f)
+                                                                        cropTop = (cropTop + dy).coerceIn(0f, cropBottom - minSpan)
+                                                                    }
+                                                                    2 -> {
+                                                                        cropRight = (cropRight + dx).coerceIn(cropLeft + minSpan, 1f)
+                                                                        cropBottom = (cropBottom + dy).coerceIn(cropTop + minSpan, 1f)
+                                                                    }
+                                                                    3 -> {
+                                                                        cropLeft = (cropLeft + dx).coerceIn(0f, cropRight - minSpan)
+                                                                        cropBottom = (cropBottom + dy).coerceIn(cropTop + minSpan, 1f)
+                                                                    }
                                                                 }
                                                             }
-                                                        }
-                                                    } while (event.changes.any { it.pressed })
+                                                        } while (event.changes.any { it.pressed })
+                                                    } finally {
+                                                        activeLoupeCorner = -1
+                                                    }
                                                 }
                                             }
                                         }
@@ -637,22 +648,27 @@ fun PhotoEditorDialog(
 
                                                 if (activeCorner != -1) {
                                                     down.consume()
-                                                    do {
-                                                        val event = awaitPointerEvent()
-                                                        val pointer = event.changes.firstOrNull { it.id == down.id }
-                                                            ?: event.changes.firstOrNull()
-                                                        if (pointer != null && pointer.pressed) {
-                                                            pointer.consume()
-                                                            val norm = toNorm(pointer.position, bounds)
-                                                            docQuad = when (activeCorner) {
-                                                                0 -> docQuad.copy(topLeft = Offset(norm.x.coerceIn(0.01f, 0.90f), norm.y.coerceIn(0.01f, 0.90f)))
-                                                                1 -> docQuad.copy(topRight = Offset(norm.x.coerceIn(0.10f, 0.99f), norm.y.coerceIn(0.01f, 0.90f)))
-                                                                2 -> docQuad.copy(bottomRight = Offset(norm.x.coerceIn(0.10f, 0.99f), norm.y.coerceIn(0.10f, 0.99f)))
-                                                                3 -> docQuad.copy(bottomLeft = Offset(norm.x.coerceIn(0.01f, 0.90f), norm.y.coerceIn(0.10f, 0.99f)))
-                                                                else -> docQuad
+                                                    activeLoupeCorner = activeCorner
+                                                    try {
+                                                        do {
+                                                            val event = awaitPointerEvent()
+                                                            val pointer = event.changes.firstOrNull { it.id == down.id }
+                                                                ?: event.changes.firstOrNull()
+                                                            if (pointer != null && pointer.pressed) {
+                                                                pointer.consume()
+                                                                val norm = toNorm(pointer.position, bounds)
+                                                                docQuad = when (activeCorner) {
+                                                                    0 -> docQuad.copy(topLeft = Offset(norm.x.coerceIn(0.01f, 0.90f), norm.y.coerceIn(0.01f, 0.90f)))
+                                                                    1 -> docQuad.copy(topRight = Offset(norm.x.coerceIn(0.10f, 0.99f), norm.y.coerceIn(0.01f, 0.90f)))
+                                                                    2 -> docQuad.copy(bottomRight = Offset(norm.x.coerceIn(0.10f, 0.99f), norm.y.coerceIn(0.10f, 0.99f)))
+                                                                    3 -> docQuad.copy(bottomLeft = Offset(norm.x.coerceIn(0.01f, 0.90f), norm.y.coerceIn(0.10f, 0.99f)))
+                                                                    else -> docQuad
+                                                                }
                                                             }
-                                                        }
-                                                    } while (event.changes.any { it.pressed })
+                                                        } while (event.changes.any { it.pressed })
+                                                    } finally {
+                                                        activeLoupeCorner = -1
+                                                    }
                                                 }
                                             }
                                         }
@@ -959,6 +975,82 @@ fun PhotoEditorDialog(
                                         center = corner
                                     )
                                 }
+                            }
+
+                            // 6. Lupa de precisión (zoom 2.8x) en la esquina CONTRARIA a la esquina que se está tocando
+                            if (activeLoupeCorner in 0..3 && (activeTab == EditorTab.SCANNER || (activeTab == EditorTab.CROP && cropPreset.ratio == null))) {
+                                val targetCornerPx = if (activeTab == EditorTab.SCANNER) {
+                                    when (activeLoupeCorner) {
+                                        0 -> fromNorm(docQuad.topLeft, bounds)
+                                        1 -> fromNorm(docQuad.topRight, bounds)
+                                        2 -> fromNorm(docQuad.bottomRight, bounds)
+                                        else -> fromNorm(docQuad.bottomLeft, bounds)
+                                    }
+                                } else {
+                                    when (activeLoupeCorner) {
+                                        0 -> fromNorm(Offset(cropLeft, cropTop), bounds)
+                                        1 -> fromNorm(Offset(cropRight, cropTop), bounds)
+                                        2 -> fromNorm(Offset(cropRight, cropBottom), bounds)
+                                        else -> fromNorm(Offset(cropLeft, cropBottom), bounds)
+                                    }
+                                }
+
+                                val loupeRadius = 56.dp.toPx()
+                                val loupeMargin = 16.dp.toPx()
+                                // Esquina contraria:
+                                // 0 (TL) -> Bottom-Right, 1 (TR) -> Bottom-Left, 2 (BR) -> Top-Left, 3 (BL) -> Top-Right
+                                val loupeCenter = when (activeLoupeCorner) {
+                                    0 -> Offset(size.width - loupeMargin - loupeRadius, size.height - loupeMargin - loupeRadius)
+                                    1 -> Offset(loupeMargin + loupeRadius, size.height - loupeMargin - loupeRadius)
+                                    2 -> Offset(loupeMargin + loupeRadius, loupeMargin + loupeRadius)
+                                    else -> Offset(size.width - loupeMargin - loupeRadius, loupeMargin + loupeRadius)
+                                }
+
+                                val zoomFactor = 2.8f
+                                val loupeMatrix = Matrix(matrix).apply {
+                                    postScale(zoomFactor, zoomFactor, targetCornerPx.x, targetCornerPx.y)
+                                    postTranslate(loupeCenter.x - targetCornerPx.x, loupeCenter.y - targetCornerPx.y)
+                                }
+
+                                drawIntoCanvas { canvas ->
+                                    val nc = canvas.nativeCanvas
+                                    val clipCircle = android.graphics.Path().apply {
+                                        addCircle(loupeCenter.x, loupeCenter.y, loupeRadius, android.graphics.Path.Direction.CW)
+                                    }
+                                    nc.save()
+                                    nc.clipPath(clipCircle)
+                                    nc.drawColor(android.graphics.Color.parseColor("#0A0E17"))
+                                    nc.drawBitmap(currentBmp, loupeMatrix, activePaint)
+                                    nc.restore()
+                                }
+
+                                // Mira telescópica en el centro exacto de la lupa
+                                val crossLen = 14.dp.toPx()
+                                val crossStroke = 1.5.dp.toPx()
+                                drawLine(
+                                    color = FlashCyan,
+                                    start = Offset(loupeCenter.x - crossLen, loupeCenter.y),
+                                    end = Offset(loupeCenter.x + crossLen, loupeCenter.y),
+                                    strokeWidth = crossStroke
+                                )
+                                drawLine(
+                                    color = FlashCyan,
+                                    start = Offset(loupeCenter.x, loupeCenter.y - crossLen),
+                                    end = Offset(loupeCenter.x, loupeCenter.y + crossLen),
+                                    strokeWidth = crossStroke
+                                )
+                                drawCircle(
+                                    color = FlashGreen,
+                                    radius = 3.dp.toPx(),
+                                    center = loupeCenter
+                                )
+                                // Aro exterior Cyberpunk de la lupa
+                                drawCircle(
+                                    color = FlashCyan,
+                                    radius = loupeRadius,
+                                    center = loupeCenter,
+                                    style = Stroke(width = 2.5.dp.toPx())
+                                )
                             }
                         }
 

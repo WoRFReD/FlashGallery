@@ -1,7 +1,7 @@
 # 📋 HISTORIAL Y CONTROL DE VERSIONES
 > **Proyecto:** FlashGallery  
 > **Autor:** WoRFReD • **Canal:** FlashChip (https://youtube.com/@flashchiped)  
-> **Versión Actual:** 1.35 • **Código:** 135 • **Fecha de Inicio:** 14/10/2026  
+> **Versión Actual:** 1.36 • **Código:** 136 • **Fecha de Inicio:** 14/10/2026  
 > **Ubicación:** C:\APPs_Atigravity\FlashGallery_APK  
 
 ---
@@ -13,6 +13,14 @@ Cada nueva versión debe documentar sus modificaciones usando estos identificado
 * 🔴 **[CORRECCION]**: Solución de bugs, crashes, cierres inesperados o fallos de compilación.
 * 🔵 **[OPTIMIZACION]**: Reducción de tiempos de carga, memoria, peso de APK o rendimiento.
 * 🟣 **[SEGURIDAD]**: Permisos de Android, firmas, certificados o compatibilidad.
+
+---
+
+## 🚀 Versión 1.36 (Código: 136) — 29/12/2026
+### *Detección inteligente de folios por componente conexo y Lupa de precisión (2.8×) en esquina contraria*
+
+* 🔵 **[OPTIMIZACION]**: Reescritura del algoritmo de auto-detección de folios/tickets (`DocumentScannerHelper`): ahora combina umbral adaptativo de **Otsu + filtro de baja saturación de papel + relleno de huecos internos (texto/dibujos) + erosión/dilatación morfológica + componente conexo principal centrado (BFS)** para ignorar reflejos, rotuladores, mesas o baldosas del fondo y clavar el documento real.
+* 🟢 **[NUEVA_FUNCION]**: **Lupa de precisión 2.8× en la esquina contraria**: al pulsar y arrastrar cualquiera de las 4 esquinas (tanto en *Escáner* como en *Recorte Libre*), aparece automáticamente una lupa circular Cyberpunk con mira telescópica en la **esquina contraria** de la pantalla para ver al milímetro dónde estás colocando la esquina sin que te tape el dedo.
 
 ---
 

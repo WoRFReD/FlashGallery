@@ -6,8 +6,8 @@
         <Autor>WoRFReD</Autor>
         <Canal>FlashChip</Canal>
         <FechaCreacion>Octubre 2026</FechaCreacion>
-        <VersionActual>1.35</VersionActual>
-        <VersionCodeActual>135</VersionCodeActual>
+        <VersionActual>1.36</VersionActual>
+        <VersionCodeActual>136</VersionCodeActual>
         <UbicacionProyecto>C:\APPs_Atigravity\FlashGallery_APK</UbicacionProyecto>
     </Proyecto>
 
@@ -459,6 +459,17 @@
             <Cambios>
                 <Cambio tipo="interfaz">Modo Libre: imagen fija con 4 esquinas y recuadro arrastrables.</Cambio>
                 <Cambio tipo="interfaz">Proporciones fijas (1:1, 4:3, 3:4, 16:9, 9:16, A4): recuadro fijo y centrado mientras mueves con 1 dedo y haces pinch-to-zoom (1x-5x) directamente sobre la imagen, manteniendo el interior a todo color y el exterior grisáceo.</Cambio>
+            </Cambios>
+        </Version>
+        <!-- ========================================== -->
+        <!-- Versión 1.36                               -->
+        <!-- ========================================== -->
+        <Version id="1.36" codigo="136">
+            <Fecha>29/12/2026</Fecha>
+            <Titulo>Detección inteligente de folios por componente conexo y Lupa de precisión (2.8x) en esquina contraria</Titulo>
+            <Cambios>
+                <Cambio tipo="optimizacion">Nuevo algoritmo de auto-detección de documentos (Otsu + baja saturación de papel + relleno de huecos + erosión/dilatación + componente conexo centrado BFS) para ignorar reflejos, suelos y objetos fuera del folio.</Cambio>
+                <Cambio tipo="nueva_funcion">Lupa circular de precisión 2.8x con mira telescópica en la esquina contraria a la que estás arrastrando (en Escáner y Recorte Libre) para ajustar cada esquina al milímetro sin que el dedo tape la vista.</Cambio>
             </Cambios>
         </Version>
     </HistorialVersiones>
