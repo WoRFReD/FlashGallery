@@ -1,7 +1,7 @@
 # 📋 HISTORIAL Y CONTROL DE VERSIONES
 > **Proyecto:** FlashGallery  
 > **Autor:** WoRFReD • **Canal:** FlashChip (https://youtube.com/@flashchiped)  
-> **Versión Actual:** 1.34 • **Código:** 134 • **Fecha de Inicio:** 14/10/2026  
+> **Versión Actual:** 1.35 • **Código:** 135 • **Fecha de Inicio:** 14/10/2026  
 > **Ubicación:** C:\APPs_Atigravity\FlashGallery_APK  
 
 ---
@@ -13,6 +13,15 @@ Cada nueva versión debe documentar sus modificaciones usando estos identificado
 * 🔴 **[CORRECCION]**: Solución de bugs, crashes, cierres inesperados o fallos de compilación.
 * 🔵 **[OPTIMIZACION]**: Reducción de tiempos de carga, memoria, peso de APK o rendimiento.
 * 🟣 **[SEGURIDAD]**: Permisos de Android, firmas, certificados o compatibilidad.
+
+---
+
+## 🚀 Versión 1.35 (Código: 135) — 29/12/2026
+### *Recorte con marco fijo y movimiento/zoom de imagen en proporciones 1:1, 16:9, 4:3 y A4*
+
+* 🟡 **[INTERFAZ]**: Mejora de ergonomía en el editor de recorte:
+  * En modo **Libre**: la imagen permanece fija y arrastras las 4 esquinas o desplazas el recuadro libremente.
+  * En proporciones fijas (**`1:1`**, **`4:3`**, **`3:4`**, **`16:9`**, **`9:16`**, **`A4`**): el **recuadro queda fijo y centrado** mientras mueves con 1 dedo y haces **pinch-to-zoom (1x–5x)** directamente sobre la **imagen** por detrás, con interior a todo color y exterior grisáceo oscurecido, impidiendo que queden huecos negros.
 
 ---
 

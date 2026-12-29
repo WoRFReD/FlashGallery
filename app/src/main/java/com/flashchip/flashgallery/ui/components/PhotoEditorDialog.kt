@@ -1,4 +1,4 @@
-// Version 1.34 - FlashGallery
+// Version 1.35 - FlashGallery
 // Developed for FlashChip by WoRFReD
 
 package com.flashchip.flashgallery.ui.components
@@ -243,52 +243,69 @@ fun PhotoEditorDialog(
     var activeFilter by remember { mutableStateOf(ImageFilterMode.NONE) }
     var exportResolutionMaxDim by remember { mutableIntStateOf(0) } // 0 = original
 
-    // Estados de Recorte Interactivo (normalizados 0.0..1.0)
+    // Estados de Recorte Interactivo (normalizados 0.0..1.0 para modo Libre)
     var cropPreset by remember { mutableStateOf(CropAspectPreset.FREE) }
     var cropLeft by remember { mutableFloatStateOf(0.05f) }
     var cropTop by remember { mutableFloatStateOf(0.05f) }
     var cropRight by remember { mutableFloatStateOf(0.95f) }
     var cropBottom by remember { mutableFloatStateOf(0.95f) }
 
+    // Estados de encuadre de imagen para proporciones fijas (1:1, 16:9, 4:3, A4...):
+    // el recuadro permanece fijo y se mueve/hace zoom a la imagen por detrás
+    var fixedCropZoom by remember { mutableFloatStateOf(1f) }
+    var fixedCropPan by remember { mutableStateOf(Offset.Zero) }
+
     // Estados de Escáner Mágico de Documentos (4 esquinas libres 0.0..1.0)
     var docQuad by remember { mutableStateOf(DocumentQuad()) }
     var hasAutoDetectedScanner by remember { mutableStateOf(false) }
     var isProcessingScan by remember { mutableStateOf(false) }
 
-    // Helper para ajustar el marco de recorte a una proporción concreta (1:1, 16:9, 4:3, A4...)
+    // Helper para calcular el recuadro fijo centrado en pantalla cuando hay proporción fija
+    fun calculateFixedCropFrame(canvasSize: Size, ratio: Float, marginPx: Float): Rect {
+        val availW = (canvasSize.width - marginPx * 2f).coerceAtLeast(100f)
+        val availH = (canvasSize.height - marginPx * 2f).coerceAtLeast(100f)
+        val (frameW, frameH) = if (availW / availH > ratio) {
+            Pair(availH * ratio, availH)
+        } else {
+            Pair(availW, availW / ratio)
+        }
+        return Rect(
+            left = (canvasSize.width - frameW) / 2f,
+            top = (canvasSize.height - frameH) / 2f,
+            right = (canvasSize.width + frameW) / 2f,
+            bottom = (canvasSize.height + frameH) / 2f
+        )
+    }
+
+    // Helper para calcular los límites en pantalla de la imagen bajo el recuadro fijo (con zoom y pan acotados)
+    fun calculateFixedImageBounds(
+        frame: Rect,
+        bmp: Bitmap,
+        rotation: Int,
+        zoom: Float,
+        pan: Offset
+    ): Rect {
+        val effW = if (rotation % 180 != 0) bmp.height.toFloat() else bmp.width.toFloat()
+        val effH = if (rotation % 180 != 0) bmp.width.toFloat() else bmp.height.toFloat()
+        val minScale = maxOf(frame.width / effW.coerceAtLeast(1f), frame.height / effH.coerceAtLeast(1f))
+        val scale = minScale * zoom.coerceIn(1f, 5f)
+        val renderedW = effW * scale
+        val renderedH = effH * scale
+        val maxPanX = ((renderedW - frame.width) / 2f).coerceAtLeast(0f)
+        val maxPanY = ((renderedH - frame.height) / 2f).coerceAtLeast(0f)
+        val cx = frame.center.x + pan.x.coerceIn(-maxPanX, maxPanX)
+        val cy = frame.center.y + pan.y.coerceIn(-maxPanY, maxPanY)
+        return Rect(cx - renderedW / 2f, cy - renderedH / 2f, cx + renderedW / 2f, cy + renderedH / 2f)
+    }
+
+    // Helper para cambiar entre recorte Libre y proporciones fijas
     fun applyCropPreset(preset: CropAspectPreset, bmp: Bitmap?) {
         cropPreset = preset
-        val ratio = preset.ratio
-        if (ratio == null || bmp == null) {
+        fixedCropZoom = 1f
+        fixedCropPan = Offset.Zero
+        if (preset.ratio == null || bmp == null) {
             cropLeft = 0.05f; cropTop = 0.05f; cropRight = 0.95f; cropBottom = 0.95f
-            return
         }
-        val effW = if (rotationDegrees % 180 != 0) bmp.height.toFloat() else bmp.width.toFloat()
-        val effH = if (rotationDegrees % 180 != 0) bmp.width.toFloat() else bmp.height.toFloat()
-        val imgAspect = effW / effH.coerceAtLeast(1f)
-        // En coordenadas normalizadas: (normW * effW) / (normH * effH) = ratio => normW / normH = ratio / imgAspect
-        val normRatio = ratio / imgAspect
-        var nW: Float
-        var nH: Float
-        if (normRatio >= 1f) {
-            nW = 0.90f
-            nH = nW / normRatio
-            if (nH > 0.90f) {
-                nH = 0.90f
-                nW = nH * normRatio
-            }
-        } else {
-            nH = 0.90f
-            nW = nH * normRatio
-            if (nW > 0.90f) {
-                nW = 0.90f
-                nH = nW / normRatio
-            }
-        }
-        cropLeft = ((1f - nW) / 2f).coerceIn(0f, 0.9f)
-        cropRight = (cropLeft + nW).coerceIn(0.1f, 1f)
-        cropTop = ((1f - nH) / 2f).coerceIn(0f, 0.9f)
-        cropBottom = (cropTop + nH).coerceIn(0.1f, 1f)
     }
 
     // Helper para hornear rotación/espejo en el bitmap actual antes de recortar o escanear
@@ -489,130 +506,109 @@ fun PhotoEditorDialog(
                                 .pointerInput(activeTab, activeTool, selectedColor, strokeThickness, cropPreset, currentBmp, rotationDegrees) {
                                     when (activeTab) {
                                         EditorTab.CROP -> {
-                                            // Gestos de recorte: 4 esquinas arrastrables, mover recuadro y pinch con 2 dedos
-                                            awaitEachGesture {
-                                                val down = awaitFirstDown(requireUnconsumed = false)
-                                                val bounds = calculateImageBounds(size.toSize(), currentBmp, rotationDegrees)
-                                                val touchRadius = 46.dp.toPx()
+                                            val fixedRatio = cropPreset.ratio
+                                            if (fixedRatio != null) {
+                                                // MODO PROPORCIÓN FIJA (1:1, 16:9, 4:3, A4...):
+                                                // El recuadro queda FIJO y los gestos mueven y hacen zoom a la IMAGEN
+                                                awaitEachGesture {
+                                                    awaitFirstDown(requireUnconsumed = false)
+                                                    val canvasSize = size.toSize()
+                                                    val frame = calculateFixedCropFrame(canvasSize, fixedRatio, 24.dp.toPx())
+                                                    val effW = if (rotationDegrees % 180 != 0) currentBmp.height.toFloat() else currentBmp.width.toFloat()
+                                                    val effH = if (rotationDegrees % 180 != 0) currentBmp.width.toFloat() else currentBmp.height.toFloat()
+                                                    val minScale = maxOf(frame.width / effW.coerceAtLeast(1f), frame.height / effH.coerceAtLeast(1f))
 
-                                                val cTL = fromNorm(Offset(cropLeft, cropTop), bounds)
-                                                val cTR = fromNorm(Offset(cropRight, cropTop), bounds)
-                                                val cBR = fromNorm(Offset(cropRight, cropBottom), bounds)
-                                                val cBL = fromNorm(Offset(cropLeft, cropBottom), bounds)
-
-                                                // 0=TL, 1=TR, 2=BR, 3=BL, 4=MOVE_BOX, -1=NONE
-                                                var activeHandle = when {
-                                                    hypot((down.position.x - cTL.x).toDouble(), (down.position.y - cTL.y).toDouble()) <= touchRadius -> 0
-                                                    hypot((down.position.x - cTR.x).toDouble(), (down.position.y - cTR.y).toDouble()) <= touchRadius -> 1
-                                                    hypot((down.position.x - cBR.x).toDouble(), (down.position.y - cBR.y).toDouble()) <= touchRadius -> 2
-                                                    hypot((down.position.x - cBL.x).toDouble(), (down.position.y - cBL.y).toDouble()) <= touchRadius -> 3
-                                                    down.position.x in cTL.x..cBR.x && down.position.y in cTL.y..cBR.y -> 4
-                                                    else -> -1
-                                                }
-
-                                                val minSpan = 0.10f
-                                                val imgAspect = bounds.width / bounds.height.coerceAtLeast(1f)
-                                                val targetNormRatio = cropPreset.ratio?.let { it / imgAspect }
-
-                                                do {
-                                                    val event = awaitPointerEvent()
-                                                    val pressedCount = event.changes.count { it.pressed }
-                                                    if (pressedCount >= 2) {
-                                                        // Gesto de 2 dedos (pinch + pan): ajusta el tamaño y posición del recuadro
-                                                        val zoom = event.calculateZoom()
-                                                        val pan = event.calculatePan()
+                                                    do {
+                                                        val event = awaitPointerEvent()
+                                                        val zoomChange = event.calculateZoom()
+                                                        val panChange = event.calculatePan()
                                                         event.changes.forEach { it.consume() }
 
-                                                        val curW = cropRight - cropLeft
-                                                        val curH = cropBottom - cropTop
-                                                        val cx = (cropLeft + cropRight) / 2f + (pan.x / bounds.width.coerceAtLeast(1f))
-                                                        val cy = (cropTop + cropBottom) / 2f + (pan.y / bounds.height.coerceAtLeast(1f))
+                                                        val nextZoom = (fixedCropZoom * zoomChange).coerceIn(1f, 5f)
+                                                        val scale = minScale * nextZoom
+                                                        val renderedW = effW * scale
+                                                        val renderedH = effH * scale
+                                                        val maxPanX = ((renderedW - frame.width) / 2f).coerceAtLeast(0f)
+                                                        val maxPanY = ((renderedH - frame.height) / 2f).coerceAtLeast(0f)
 
-                                                        // Acercar dedos (zoom > 1) encoge el marco para hacer "zoom in" en la foto;
-                                                        // separar dedos (zoom < 1) o viceversa: al separar dedos ampliamos el área de encuadre
-                                                        var newW = (curW / zoom.coerceIn(0.5f, 2f)).coerceIn(minSpan, 1f)
-                                                        var newH = if (targetNormRatio != null) {
-                                                            (newW / targetNormRatio).coerceIn(minSpan, 1f)
-                                                        } else {
-                                                            (curH / zoom.coerceIn(0.5f, 2f)).coerceIn(minSpan, 1f)
-                                                        }
-                                                        if (targetNormRatio != null) {
-                                                            newW = (newH * targetNormRatio).coerceIn(minSpan, 1f)
-                                                            newH = (newW / targetNormRatio).coerceIn(minSpan, 1f)
-                                                        }
+                                                        val nextPanX = (fixedCropPan.x + panChange.x).coerceIn(-maxPanX, maxPanX)
+                                                        val nextPanY = (fixedCropPan.y + panChange.y).coerceIn(-maxPanY, maxPanY)
 
-                                                        var nL = (cx - newW / 2f).coerceIn(0f, 1f - newW)
-                                                        var nT = (cy - newH / 2f).coerceIn(0f, 1f - newH)
-                                                        cropLeft = nL
-                                                        cropTop = nT
-                                                        cropRight = (nL + newW).coerceIn(nL + minSpan, 1f)
-                                                        cropBottom = (nT + newH).coerceIn(nT + minSpan, 1f)
-                                                        activeHandle = -1
-                                                    } else if (pressedCount == 1 && activeHandle != -1) {
-                                                        val change = event.changes.first()
-                                                        val dx = (change.position.x - change.previousPosition.x) / bounds.width.coerceAtLeast(1f)
-                                                        val dy = (change.position.y - change.previousPosition.y) / bounds.height.coerceAtLeast(1f)
-                                                        change.consume()
+                                                        fixedCropZoom = nextZoom
+                                                        fixedCropPan = Offset(nextPanX, nextPanY)
 
-                                                        when (activeHandle) {
-                                                            4 -> {
-                                                                // Mover todo el recuadro manteniendo su tamaño exacto
-                                                                val w = cropRight - cropLeft
-                                                                val h = cropBottom - cropTop
-                                                                val nL = (cropLeft + dx).coerceIn(0f, 1f - w)
-                                                                val nT = (cropTop + dy).coerceIn(0f, 1f - h)
-                                                                cropLeft = nL
-                                                                cropTop = nT
-                                                                cropRight = nL + w
-                                                                cropBottom = nT + h
-                                                            }
-                                                            0 -> { // Top-Left
-                                                                var nL = (cropLeft + dx).coerceIn(0f, cropRight - minSpan)
-                                                                var nT = (cropTop + dy).coerceIn(0f, cropBottom - minSpan)
-                                                                if (targetNormRatio != null) {
-                                                                    val w = cropRight - nL
-                                                                    val h = (w / targetNormRatio).coerceIn(minSpan, cropBottom)
-                                                                    nT = cropBottom - h
-                                                                    nL = (cropRight - h * targetNormRatio).coerceIn(0f, cropRight - minSpan)
-                                                                }
-                                                                cropLeft = nL; cropTop = nT
-                                                            }
-                                                            1 -> { // Top-Right
-                                                                var nR = (cropRight + dx).coerceIn(cropLeft + minSpan, 1f)
-                                                                var nT = (cropTop + dy).coerceIn(0f, cropBottom - minSpan)
-                                                                if (targetNormRatio != null) {
-                                                                    val w = nR - cropLeft
-                                                                    val h = (w / targetNormRatio).coerceIn(minSpan, cropBottom)
-                                                                    nT = cropBottom - h
-                                                                    nR = (cropLeft + h * targetNormRatio).coerceIn(cropLeft + minSpan, 1f)
-                                                                }
-                                                                cropRight = nR; cropTop = nT
-                                                            }
-                                                            2 -> { // Bottom-Right
-                                                                var nR = (cropRight + dx).coerceIn(cropLeft + minSpan, 1f)
-                                                                var nB = (cropBottom + dy).coerceIn(cropTop + minSpan, 1f)
-                                                                if (targetNormRatio != null) {
-                                                                    val w = nR - cropLeft
-                                                                    val h = (w / targetNormRatio).coerceIn(minSpan, 1f - cropTop)
-                                                                    nB = cropTop + h
-                                                                    nR = (cropLeft + h * targetNormRatio).coerceIn(cropLeft + minSpan, 1f)
-                                                                }
-                                                                cropRight = nR; cropBottom = nB
-                                                            }
-                                                            3 -> { // Bottom-Left
-                                                                var nL = (cropLeft + dx).coerceIn(0f, cropRight - minSpan)
-                                                                var nB = (cropBottom + dy).coerceIn(cropTop + minSpan, 1f)
-                                                                if (targetNormRatio != null) {
-                                                                    val w = cropRight - nL
-                                                                    val h = (w / targetNormRatio).coerceIn(minSpan, 1f - cropTop)
-                                                                    nB = cropTop + h
-                                                                    nL = (cropRight - h * targetNormRatio).coerceIn(0f, cropRight - minSpan)
-                                                                }
-                                                                cropLeft = nL; cropBottom = nB
-                                                            }
-                                                        }
+                                                        // Mantener sincronizadas las coordenadas normalizadas exactas para "Aplicar recorte"
+                                                        val imgBounds = calculateFixedImageBounds(frame, currentBmp, rotationDegrees, nextZoom, fixedCropPan)
+                                                        cropLeft = ((frame.left - imgBounds.left) / imgBounds.width.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                                                        cropTop = ((frame.top - imgBounds.top) / imgBounds.height.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                                                        cropRight = ((frame.right - imgBounds.left) / imgBounds.width.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                                                        cropBottom = ((frame.bottom - imgBounds.top) / imgBounds.height.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                                                    } while (event.changes.any { it.pressed })
+                                                }
+                                            } else {
+                                                // MODO LIBRE: la imagen queda fija y el usuario mueve las 4 esquinas y el recuadro
+                                                awaitEachGesture {
+                                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                                    val bounds = calculateImageBounds(size.toSize(), currentBmp, rotationDegrees)
+                                                    val touchRadius = 46.dp.toPx()
+
+                                                    val cTL = fromNorm(Offset(cropLeft, cropTop), bounds)
+                                                    val cTR = fromNorm(Offset(cropRight, cropTop), bounds)
+                                                    val cBR = fromNorm(Offset(cropRight, cropBottom), bounds)
+                                                    val cBL = fromNorm(Offset(cropLeft, cropBottom), bounds)
+
+                                                    // 0=TL, 1=TR, 2=BR, 3=BL, 4=MOVE_BOX, -1=NONE
+                                                    var activeHandle = when {
+                                                        hypot((down.position.x - cTL.x).toDouble(), (down.position.y - cTL.y).toDouble()) <= touchRadius -> 0
+                                                        hypot((down.position.x - cTR.x).toDouble(), (down.position.y - cTR.y).toDouble()) <= touchRadius -> 1
+                                                        hypot((down.position.x - cBR.x).toDouble(), (down.position.y - cBR.y).toDouble()) <= touchRadius -> 2
+                                                        hypot((down.position.x - cBL.x).toDouble(), (down.position.y - cBL.y).toDouble()) <= touchRadius -> 3
+                                                        down.position.x in cTL.x..cBR.x && down.position.y in cTL.y..cBR.y -> 4
+                                                        else -> -1
                                                     }
-                                                } while (event.changes.any { it.pressed })
+
+                                                    val minSpan = 0.10f
+
+                                                    do {
+                                                        val event = awaitPointerEvent()
+                                                        val pressedCount = event.changes.count { it.pressed }
+                                                        if (pressedCount == 1 && activeHandle != -1) {
+                                                            val change = event.changes.first()
+                                                            val dx = (change.position.x - change.previousPosition.x) / bounds.width.coerceAtLeast(1f)
+                                                            val dy = (change.position.y - change.previousPosition.y) / bounds.height.coerceAtLeast(1f)
+                                                            change.consume()
+
+                                                            when (activeHandle) {
+                                                                4 -> {
+                                                                    val w = cropRight - cropLeft
+                                                                    val h = cropBottom - cropTop
+                                                                    val nL = (cropLeft + dx).coerceIn(0f, 1f - w)
+                                                                    val nT = (cropTop + dy).coerceIn(0f, 1f - h)
+                                                                    cropLeft = nL
+                                                                    cropTop = nT
+                                                                    cropRight = nL + w
+                                                                    cropBottom = nT + h
+                                                                }
+                                                                0 -> {
+                                                                    cropLeft = (cropLeft + dx).coerceIn(0f, cropRight - minSpan)
+                                                                    cropTop = (cropTop + dy).coerceIn(0f, cropBottom - minSpan)
+                                                                }
+                                                                1 -> {
+                                                                    cropRight = (cropRight + dx).coerceIn(cropLeft + minSpan, 1f)
+                                                                    cropTop = (cropTop + dy).coerceIn(0f, cropBottom - minSpan)
+                                                                }
+                                                                2 -> {
+                                                                    cropRight = (cropRight + dx).coerceIn(cropLeft + minSpan, 1f)
+                                                                    cropBottom = (cropBottom + dy).coerceIn(cropTop + minSpan, 1f)
+                                                                }
+                                                                3 -> {
+                                                                    cropLeft = (cropLeft + dx).coerceIn(0f, cropRight - minSpan)
+                                                                    cropBottom = (cropBottom + dy).coerceIn(cropTop + minSpan, 1f)
+                                                                }
+                                                            }
+                                                        }
+                                                    } while (event.changes.any { it.pressed })
+                                                }
                                             }
                                         }
 
@@ -736,7 +732,26 @@ fun PhotoEditorDialog(
                                     }
                                 }
                         ) {
-                            val bounds = calculateImageBounds(size, currentBmp, rotationDegrees)
+                            val isFixedCropMode = activeTab == EditorTab.CROP && cropPreset.ratio != null
+                            val fixedFrameRect = if (isFixedCropMode) {
+                                calculateFixedCropFrame(size, cropPreset.ratio!!, 24.dp.toPx())
+                            } else null
+
+                            val bounds = if (isFixedCropMode && fixedFrameRect != null) {
+                                calculateFixedImageBounds(fixedFrameRect, currentBmp, rotationDegrees, fixedCropZoom, fixedCropPan)
+                            } else {
+                                calculateImageBounds(size, currentBmp, rotationDegrees)
+                            }
+
+                            // Si acabamos de seleccionar una proporción fija sin haber arrastrado aún,
+                            // sincronizar las coordenadas normalizadas de recorte inicial
+                            if (isFixedCropMode && fixedFrameRect != null) {
+                                val initL = ((fixedFrameRect.left - bounds.left) / bounds.width.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                                val initT = ((fixedFrameRect.top - bounds.top) / bounds.height.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                                val initR = ((fixedFrameRect.right - bounds.left) / bounds.width.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                                val initB = ((fixedFrameRect.bottom - bounds.top) / bounds.height.coerceAtLeast(1f)).coerceIn(0f, 1f)
+                                cropLeft = initL; cropTop = initT; cropRight = initR; cropBottom = initB
+                            }
 
                             // 1. Matriz de dibujo de la imagen con rotación y espejo
                             val matrix = Matrix().apply {
@@ -801,9 +816,9 @@ fun PhotoEditorDialog(
                                 if (activeTab == EditorTab.CROP) {
                                     // Fondo completo en grisáceo oscurecido
                                     nc.drawBitmap(currentBmp, matrix, dimmedGrayPaint)
-                                    // Interior del recuadro a todo color
-                                    val cTL = fromNorm(Offset(cropLeft, cropTop), bounds)
-                                    val cBR = fromNorm(Offset(cropRight, cropBottom), bounds)
+                                    // Interior del recuadro a todo color (fijo en 1:1/16:9... o móvil en Libre)
+                                    val cTL = fixedFrameRect?.topLeft ?: fromNorm(Offset(cropLeft, cropTop), bounds)
+                                    val cBR = fixedFrameRect?.bottomRight ?: fromNorm(Offset(cropRight, cropBottom), bounds)
                                     nc.save()
                                     nc.clipRect(cTL.x, cTL.y, cBR.x, cBR.y)
                                     nc.drawBitmap(currentBmp, matrix, activePaint)
@@ -868,8 +883,8 @@ fun PhotoEditorDialog(
 
                             // 4. Overlay visual del marco de Recorte (regla de tercios + 4 esquinas en L)
                             if (activeTab == EditorTab.CROP) {
-                                val cTL = fromNorm(Offset(cropLeft, cropTop), bounds)
-                                val cBR = fromNorm(Offset(cropRight, cropBottom), bounds)
+                                val cTL = fixedFrameRect?.topLeft ?: fromNorm(Offset(cropLeft, cropTop), bounds)
+                                val cBR = fixedFrameRect?.bottomRight ?: fromNorm(Offset(cropRight, cropBottom), bounds)
                                 val rectW = (cBR.x - cTL.x).coerceAtLeast(1f)
                                 val rectH = (cBR.y - cTL.y).coerceAtLeast(1f)
 
@@ -995,6 +1010,8 @@ fun PhotoEditorDialog(
                                     text = "Restablecer",
                                     onClick = {
                                         cropPreset = CropAspectPreset.FREE
+                                        fixedCropZoom = 1f
+                                        fixedCropPan = Offset.Zero
                                         cropLeft = 0.05f; cropTop = 0.05f; cropRight = 0.95f; cropBottom = 0.95f
                                     }
                                 )
@@ -1016,6 +1033,8 @@ fun PhotoEditorDialog(
                                                     isFlippedHorizontal = false
                                                     actions.clear()
                                                     cropPreset = CropAspectPreset.FREE
+                                                    fixedCropZoom = 1f
+                                                    fixedCropPan = Offset.Zero
                                                     cropLeft = 0.05f; cropTop = 0.05f; cropRight = 0.95f; cropBottom = 0.95f
                                                     hasAutoDetectedScanner = false
                                                     isProcessingScan = false
