@@ -1,7 +1,7 @@
 # 📋 HISTORIAL Y CONTROL DE VERSIONES
 > **Proyecto:** FlashGallery  
 > **Autor:** WoRFReD • **Canal:** FlashChip (https://youtube.com/@flashchiped)  
-> **Versión Actual:** 1.33 • **Código:** 133 • **Fecha de Inicio:** 14/10/2026  
+> **Versión Actual:** 1.34 • **Código:** 134 • **Fecha de Inicio:** 14/10/2026  
 > **Ubicación:** C:\APPs_Atigravity\FlashGallery_APK  
 
 ---
@@ -13,6 +13,16 @@ Cada nueva versión debe documentar sus modificaciones usando estos identificado
 * 🔴 **[CORRECCION]**: Solución de bugs, crashes, cierres inesperados o fallos de compilación.
 * 🔵 **[OPTIMIZACION]**: Reducción de tiempos de carga, memoria, peso de APK o rendimiento.
 * 🟣 **[SEGURIDAD]**: Permisos de Android, firmas, certificados o compatibilidad.
+
+---
+
+## 🚀 Versión 1.34 (Código: 134) — 29/12/2026
+### *Recorte interactivo con proporciones (1:1, 16:9, 4:3, A4) y Escáner Mágico de Documentos*
+
+* 🟢 **[NUEVA_FUNCION]**: Herramienta de **Recorte Interactivo (`EditorTab.CROP`)** en el editor de fotos: marco con 4 esquinas arrastrables en L, desplazamiento del recuadro, gesto de pellizco con dos dedos (pinch-to-zoom) y proporciones rápidas (`Libre`, `1:1`, `4:3`, `3:4`, `16:9`, `9:16`, `A4`).
+* 🟡 **[INTERFAZ]**: Vista previa de contraste inteligente en recorte y escáner: lo que queda **dentro** del recuadro/documento se muestra a **todo color** (con rejilla de regla de tercios), mientras que todo lo que queda **fuera** se muestra en **grisáceo oscurecido**.
+* 🟢 **[NUEVA_FUNCION]**: **Escáner Mágico de Documentos (`EditorTab.SCANNER` + `DocumentScannerHelper`)**: detección automática de bordes de folios A4, facturas o carteles, 4 esquinas independientes arrastrables y transformación proyectiva exacta (`Matrix.setPolyToPoly`) para enderezar perspectiva al instante (en color original o con filtro Escáner B/N de alto contraste).
+* 🔵 **[OPTIMIZACION]**: Historial de deshacer multinivel (`bitmapUndoStack`): el botón **Deshacer** ahora también revierte recortes y escaneos completos además de trazos de anotación.
 
 ---
 

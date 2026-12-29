@@ -6,8 +6,8 @@
         <Autor>WoRFReD</Autor>
         <Canal>FlashChip</Canal>
         <FechaCreacion>Octubre 2026</FechaCreacion>
-        <VersionActual>1.33</VersionActual>
-        <VersionCodeActual>133</VersionCodeActual>
+        <VersionActual>1.34</VersionActual>
+        <VersionCodeActual>134</VersionCodeActual>
         <UbicacionProyecto>C:\APPs_Atigravity\FlashGallery_APK</UbicacionProyecto>
     </Proyecto>
 
@@ -435,6 +435,19 @@
             <Cambios>
                 <Cambio tipo="nueva_funcion">Botón de vista previa rápida en modo selección (esquina inferior izquierda con icono de 4 flechas ZoomOutMap): abre cualquier foto o vídeo a pantalla completa y al pulsar Atrás vuelve al modo selección manteniendo intactas todas las fotos marcadas.</Cambio>
                 <Cambio tipo="interfaz">Botón circular flotante semi-transparente con borde neón FlashCyan en Línea de tiempo y carpetas de apps.</Cambio>
+            </Cambios>
+        </Version>
+        <!-- ========================================== -->
+        <!-- Versión 1.34                               -->
+        <!-- ========================================== -->
+        <Version id="1.34" codigo="134">
+            <Fecha>29/12/2026</Fecha>
+            <Titulo>Recorte interactivo con proporciones (1:1, 16:9, 4:3, A4) y Escáner Mágico de Documentos</Titulo>
+            <Cambios>
+                <Cambio tipo="nueva_funcion">Herramienta de Recorte Interactivo con 4 esquinas arrastrables, desplazamiento libre, gesto de 2 dedos (pinch) y proporciones rápidas (Libre, 1:1, 4:3, 3:4, 16:9, 9:16, A4).</Cambio>
+                <Cambio tipo="interfaz">Vista previa con interior a todo color y exterior grisáceo oscurecido junto con rejilla de regla de tercios.</Cambio>
+                <Cambio tipo="nueva_funcion">Escáner Mágico de Documentos (DocumentScannerHelper): detección automática de bordes de A4/carteles, 4 esquinas independientes y enderezado proyectivo exacto (Matrix.setPolyToPoly) en color o B/N escaneado.</Cambio>
+                <Cambio tipo="optimizacion">Historial Undo multinivel que permite deshacer tanto recortes y escaneos como trazos de dibujo.</Cambio>
             </Cambios>
         </Version>
     </HistorialVersiones>

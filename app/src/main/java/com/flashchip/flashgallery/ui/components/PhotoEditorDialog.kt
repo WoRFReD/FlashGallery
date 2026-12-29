@@ -1,4 +1,4 @@
-// Version 1.24 - FlashGallery
+// Version 1.34 - FlashGallery
 // Developed for FlashChip by WoRFReD
 
 package com.flashchip.flashgallery.ui.components
@@ -24,7 +24,14 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,10 +46,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AutoFixHigh
 import androidx.compose.material.icons.filled.BorderColor
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Crop
+import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Filter
 import androidx.compose.material.icons.filled.Flip
@@ -93,6 +102,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.core.content.FileProvider
 import androidx.exifinterface.media.ExifInterface
+import com.flashchip.flashgallery.data.DocumentQuad
+import com.flashchip.flashgallery.data.DocumentScannerHelper
 import com.flashchip.flashgallery.model.MediaItem
 import com.flashchip.flashgallery.ui.theme.BgDark
 import com.flashchip.flashgallery.ui.theme.BorderDark
@@ -114,6 +125,7 @@ import java.util.Date
 import java.util.Locale
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.hypot
 import kotlin.math.sin
 
 /**
@@ -131,10 +143,25 @@ enum class MarkupTool {
  * Pestañas principales de edición
  */
 enum class EditorTab {
+    CROP,     // Recorte libre y por proporciones (1:1, 16:9, 4:3, A4...)
+    SCANNER,  // Escáner mágico de documentos con perspectiva 4 esquinas
     MARKUP,   // Anotaciones y dibujo
     ROTATE,   // Rotación y giro
     FILTERS,  // Modo Documento / B&N / Realce
     RESIZE    // Calidad y compresión
+}
+
+/**
+ * Proporciones rápidas para recorte
+ */
+enum class CropAspectPreset(val label: String, val ratio: Float?) {
+    FREE("Libre", null),
+    SQUARE("1:1", 1f),
+    R_4_3("4:3", 4f / 3f),
+    R_3_4("3:4", 3f / 4f),
+    R_16_9("16:9", 16f / 9f),
+    R_9_16("9:16", 9f / 16f),
+    A4("A4", 210f / 297f)
 }
 
 /**
@@ -198,13 +225,96 @@ fun PhotoEditorDialog(
         }
     }
 
+    // Bitmap de trabajo actual (se actualiza al aplicar Recorte o Escáner Mágico, con historial de Undo)
+    var workingBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    val bitmapUndoStack = remember { mutableStateListOf<Bitmap>() }
+
+    LaunchedEffect(baseBitmap) {
+        if (baseBitmap != null && workingBitmap == null) {
+            workingBitmap = baseBitmap
+        }
+    }
+
     // Estados de edición
-    var activeTab by remember { mutableStateOf(EditorTab.MARKUP) }
+    var activeTab by remember { mutableStateOf(EditorTab.CROP) }
     var activeTool by remember { mutableStateOf(MarkupTool.ARROW) }
     var rotationDegrees by remember { mutableIntStateOf(0) }
     var isFlippedHorizontal by remember { mutableStateOf(false) }
     var activeFilter by remember { mutableStateOf(ImageFilterMode.NONE) }
     var exportResolutionMaxDim by remember { mutableIntStateOf(0) } // 0 = original
+
+    // Estados de Recorte Interactivo (normalizados 0.0..1.0)
+    var cropPreset by remember { mutableStateOf(CropAspectPreset.FREE) }
+    var cropLeft by remember { mutableFloatStateOf(0.05f) }
+    var cropTop by remember { mutableFloatStateOf(0.05f) }
+    var cropRight by remember { mutableFloatStateOf(0.95f) }
+    var cropBottom by remember { mutableFloatStateOf(0.95f) }
+
+    // Estados de Escáner Mágico de Documentos (4 esquinas libres 0.0..1.0)
+    var docQuad by remember { mutableStateOf(DocumentQuad()) }
+    var hasAutoDetectedScanner by remember { mutableStateOf(false) }
+    var isProcessingScan by remember { mutableStateOf(false) }
+
+    // Helper para ajustar el marco de recorte a una proporción concreta (1:1, 16:9, 4:3, A4...)
+    fun applyCropPreset(preset: CropAspectPreset, bmp: Bitmap?) {
+        cropPreset = preset
+        val ratio = preset.ratio
+        if (ratio == null || bmp == null) {
+            cropLeft = 0.05f; cropTop = 0.05f; cropRight = 0.95f; cropBottom = 0.95f
+            return
+        }
+        val effW = if (rotationDegrees % 180 != 0) bmp.height.toFloat() else bmp.width.toFloat()
+        val effH = if (rotationDegrees % 180 != 0) bmp.width.toFloat() else bmp.height.toFloat()
+        val imgAspect = effW / effH.coerceAtLeast(1f)
+        // En coordenadas normalizadas: (normW * effW) / (normH * effH) = ratio => normW / normH = ratio / imgAspect
+        val normRatio = ratio / imgAspect
+        var nW: Float
+        var nH: Float
+        if (normRatio >= 1f) {
+            nW = 0.90f
+            nH = nW / normRatio
+            if (nH > 0.90f) {
+                nH = 0.90f
+                nW = nH * normRatio
+            }
+        } else {
+            nH = 0.90f
+            nW = nH * normRatio
+            if (nW > 0.90f) {
+                nW = 0.90f
+                nH = nW / normRatio
+            }
+        }
+        cropLeft = ((1f - nW) / 2f).coerceIn(0f, 0.9f)
+        cropRight = (cropLeft + nW).coerceIn(0.1f, 1f)
+        cropTop = ((1f - nH) / 2f).coerceIn(0f, 0.9f)
+        cropBottom = (cropTop + nH).coerceIn(0.1f, 1f)
+    }
+
+    // Helper para hornear rotación/espejo en el bitmap actual antes de recortar o escanear
+    fun getBakedBitmap(bmp: Bitmap): Bitmap {
+        if (rotationDegrees == 0 && !isFlippedHorizontal) return bmp
+        val m = Matrix().apply {
+            if (isFlippedHorizontal) postScale(-1f, 1f)
+            if (rotationDegrees != 0) postRotate(rotationDegrees.toFloat())
+        }
+        return Bitmap.createBitmap(bmp, 0, 0, bmp.width, bmp.height, m, true)
+    }
+
+    // Auto-detectar bordes del documento la primera vez que entra en Escáner
+    LaunchedEffect(activeTab, workingBitmap) {
+        if (activeTab == EditorTab.SCANNER && workingBitmap != null && !hasAutoDetectedScanner) {
+            isProcessingScan = true
+            val bmp = workingBitmap!!
+            val detected = withContext(Dispatchers.IO) {
+                val baked = getBakedBitmap(bmp)
+                DocumentScannerHelper.detectDocumentCorners(baked)
+            }
+            docQuad = detected
+            hasAutoDetectedScanner = true
+            isProcessingScan = false
+        }
+    }
 
     // Colores y grosor
     val palette = listOf(FlashCyan, FlashAmber, FlashGreen, FlashRed, Color.White, Color.Black)
@@ -275,20 +385,26 @@ fun PhotoEditorDialog(
                     }
 
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        // Botón Deshacer (Undo)
+                        // Botón Deshacer (Undo: deshace trazos, recortes o escaneos)
+                        val canUndo = actions.isNotEmpty() || bitmapUndoStack.isNotEmpty()
                         IconButton(
                             onClick = {
                                 if (actions.isNotEmpty()) {
                                     actions.removeAt(actions.size - 1)
+                                } else if (bitmapUndoStack.isNotEmpty()) {
+                                    workingBitmap = bitmapUndoStack.removeAt(bitmapUndoStack.size - 1)
+                                    cropLeft = 0.05f; cropTop = 0.05f; cropRight = 0.95f; cropBottom = 0.95f
+                                    cropPreset = CropAspectPreset.FREE
+                                    hasAutoDetectedScanner = false
                                 }
                             },
-                            enabled = actions.isNotEmpty(),
+                            enabled = canUndo,
                             modifier = Modifier.size(36.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Undo,
                                 contentDescription = "Deshacer",
-                                tint = if (actions.isNotEmpty()) FlashAmber else TextSecondary.copy(alpha = 0.3f),
+                                tint = if (canUndo) FlashAmber else TextSecondary.copy(alpha = 0.3f),
                                 modifier = Modifier.size(20.dp)
                             )
                         }
@@ -298,13 +414,13 @@ fun PhotoEditorDialog(
                         // Botón Guardar Copia
                         IconButton(
                             onClick = {
-                                if (!isSaving && baseBitmap != null) {
+                                if (!isSaving && workingBitmap != null) {
                                     isSaving = true
                                     coroutineScope.launch(Dispatchers.IO) {
                                         val savedFile = saveEditedImage(
                                             context = context,
                                             sourceItem = item,
-                                            baseBitmap = baseBitmap!!,
+                                            baseBitmap = workingBitmap!!,
                                             actions = actions.toList(),
                                             rotation = rotationDegrees,
                                             flipped = isFlippedHorizontal,
@@ -331,7 +447,7 @@ fun PhotoEditorDialog(
                                     }
                                 }
                             },
-                            enabled = !isSaving && baseBitmap != null,
+                            enabled = !isSaving && workingBitmap != null,
                             modifier = Modifier
                                 .size(36.dp)
                                 .clip(CircleShape)
@@ -363,90 +479,266 @@ fun PhotoEditorDialog(
                         .background(Color(0xFF090D14)),
                     contentAlignment = Alignment.Center
                 ) {
-                    if (baseBitmap != null) {
-                        val currentBmp = baseBitmap!!
+                    if (workingBitmap != null) {
+                        val currentBmp = workingBitmap!!
 
-                        // Canvas de dibujo y previsualización
+                        // Canvas de dibujo, recorte interactivo, escáner 4 esquinas y previsualización
                         Canvas(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .pointerInput(activeTab, activeTool, selectedColor, strokeThickness) {
-                                    if (activeTab != EditorTab.MARKUP) return@pointerInput
+                                .pointerInput(activeTab, activeTool, selectedColor, strokeThickness, cropPreset, currentBmp, rotationDegrees) {
+                                    when (activeTab) {
+                                        EditorTab.CROP -> {
+                                            // Gestos de recorte: 4 esquinas arrastrables, mover recuadro y pinch con 2 dedos
+                                            awaitEachGesture {
+                                                val down = awaitFirstDown(requireUnconsumed = false)
+                                                val bounds = calculateImageBounds(size.toSize(), currentBmp, rotationDegrees)
+                                                val touchRadius = 46.dp.toPx()
 
-                                    detectDragGestures(
-                                        onDragStart = { offset ->
-                                            // Solo actuar si está dentro del área visible de la imagen
-                                            val bounds = calculateImageBounds(size.toSize(), currentBmp, rotationDegrees)
-                                            if (bounds.contains(offset)) {
-                                                val norm = toNorm(offset, bounds)
-                                                when (activeTool) {
-                                                    MarkupTool.PEN, MarkupTool.MOSAIC, MarkupTool.REDACT -> {
-                                                        currentDragPoints = listOf(norm)
-                                                    }
-                                                    MarkupTool.ARROW, MarkupTool.RECTANGLE -> {
-                                                        currentDragStart = norm
-                                                        currentDragEnd = norm
-                                                    }
+                                                val cTL = fromNorm(Offset(cropLeft, cropTop), bounds)
+                                                val cTR = fromNorm(Offset(cropRight, cropTop), bounds)
+                                                val cBR = fromNorm(Offset(cropRight, cropBottom), bounds)
+                                                val cBL = fromNorm(Offset(cropLeft, cropBottom), bounds)
+
+                                                // 0=TL, 1=TR, 2=BR, 3=BL, 4=MOVE_BOX, -1=NONE
+                                                var activeHandle = when {
+                                                    hypot((down.position.x - cTL.x).toDouble(), (down.position.y - cTL.y).toDouble()) <= touchRadius -> 0
+                                                    hypot((down.position.x - cTR.x).toDouble(), (down.position.y - cTR.y).toDouble()) <= touchRadius -> 1
+                                                    hypot((down.position.x - cBR.x).toDouble(), (down.position.y - cBR.y).toDouble()) <= touchRadius -> 2
+                                                    hypot((down.position.x - cBL.x).toDouble(), (down.position.y - cBL.y).toDouble()) <= touchRadius -> 3
+                                                    down.position.x in cTL.x..cBR.x && down.position.y in cTL.y..cBR.y -> 4
+                                                    else -> -1
                                                 }
+
+                                                val minSpan = 0.10f
+                                                val imgAspect = bounds.width / bounds.height.coerceAtLeast(1f)
+                                                val targetNormRatio = cropPreset.ratio?.let { it / imgAspect }
+
+                                                do {
+                                                    val event = awaitPointerEvent()
+                                                    val pressedCount = event.changes.count { it.pressed }
+                                                    if (pressedCount >= 2) {
+                                                        // Gesto de 2 dedos (pinch + pan): ajusta el tamaño y posición del recuadro
+                                                        val zoom = event.calculateZoom()
+                                                        val pan = event.calculatePan()
+                                                        event.changes.forEach { it.consume() }
+
+                                                        val curW = cropRight - cropLeft
+                                                        val curH = cropBottom - cropTop
+                                                        val cx = (cropLeft + cropRight) / 2f + (pan.x / bounds.width.coerceAtLeast(1f))
+                                                        val cy = (cropTop + cropBottom) / 2f + (pan.y / bounds.height.coerceAtLeast(1f))
+
+                                                        // Acercar dedos (zoom > 1) encoge el marco para hacer "zoom in" en la foto;
+                                                        // separar dedos (zoom < 1) o viceversa: al separar dedos ampliamos el área de encuadre
+                                                        var newW = (curW / zoom.coerceIn(0.5f, 2f)).coerceIn(minSpan, 1f)
+                                                        var newH = if (targetNormRatio != null) {
+                                                            (newW / targetNormRatio).coerceIn(minSpan, 1f)
+                                                        } else {
+                                                            (curH / zoom.coerceIn(0.5f, 2f)).coerceIn(minSpan, 1f)
+                                                        }
+                                                        if (targetNormRatio != null) {
+                                                            newW = (newH * targetNormRatio).coerceIn(minSpan, 1f)
+                                                            newH = (newW / targetNormRatio).coerceIn(minSpan, 1f)
+                                                        }
+
+                                                        var nL = (cx - newW / 2f).coerceIn(0f, 1f - newW)
+                                                        var nT = (cy - newH / 2f).coerceIn(0f, 1f - newH)
+                                                        cropLeft = nL
+                                                        cropTop = nT
+                                                        cropRight = (nL + newW).coerceIn(nL + minSpan, 1f)
+                                                        cropBottom = (nT + newH).coerceIn(nT + minSpan, 1f)
+                                                        activeHandle = -1
+                                                    } else if (pressedCount == 1 && activeHandle != -1) {
+                                                        val change = event.changes.first()
+                                                        val dx = (change.position.x - change.previousPosition.x) / bounds.width.coerceAtLeast(1f)
+                                                        val dy = (change.position.y - change.previousPosition.y) / bounds.height.coerceAtLeast(1f)
+                                                        change.consume()
+
+                                                        when (activeHandle) {
+                                                            4 -> {
+                                                                // Mover todo el recuadro manteniendo su tamaño exacto
+                                                                val w = cropRight - cropLeft
+                                                                val h = cropBottom - cropTop
+                                                                val nL = (cropLeft + dx).coerceIn(0f, 1f - w)
+                                                                val nT = (cropTop + dy).coerceIn(0f, 1f - h)
+                                                                cropLeft = nL
+                                                                cropTop = nT
+                                                                cropRight = nL + w
+                                                                cropBottom = nT + h
+                                                            }
+                                                            0 -> { // Top-Left
+                                                                var nL = (cropLeft + dx).coerceIn(0f, cropRight - minSpan)
+                                                                var nT = (cropTop + dy).coerceIn(0f, cropBottom - minSpan)
+                                                                if (targetNormRatio != null) {
+                                                                    val w = cropRight - nL
+                                                                    val h = (w / targetNormRatio).coerceIn(minSpan, cropBottom)
+                                                                    nT = cropBottom - h
+                                                                    nL = (cropRight - h * targetNormRatio).coerceIn(0f, cropRight - minSpan)
+                                                                }
+                                                                cropLeft = nL; cropTop = nT
+                                                            }
+                                                            1 -> { // Top-Right
+                                                                var nR = (cropRight + dx).coerceIn(cropLeft + minSpan, 1f)
+                                                                var nT = (cropTop + dy).coerceIn(0f, cropBottom - minSpan)
+                                                                if (targetNormRatio != null) {
+                                                                    val w = nR - cropLeft
+                                                                    val h = (w / targetNormRatio).coerceIn(minSpan, cropBottom)
+                                                                    nT = cropBottom - h
+                                                                    nR = (cropLeft + h * targetNormRatio).coerceIn(cropLeft + minSpan, 1f)
+                                                                }
+                                                                cropRight = nR; cropTop = nT
+                                                            }
+                                                            2 -> { // Bottom-Right
+                                                                var nR = (cropRight + dx).coerceIn(cropLeft + minSpan, 1f)
+                                                                var nB = (cropBottom + dy).coerceIn(cropTop + minSpan, 1f)
+                                                                if (targetNormRatio != null) {
+                                                                    val w = nR - cropLeft
+                                                                    val h = (w / targetNormRatio).coerceIn(minSpan, 1f - cropTop)
+                                                                    nB = cropTop + h
+                                                                    nR = (cropLeft + h * targetNormRatio).coerceIn(cropLeft + minSpan, 1f)
+                                                                }
+                                                                cropRight = nR; cropBottom = nB
+                                                            }
+                                                            3 -> { // Bottom-Left
+                                                                var nL = (cropLeft + dx).coerceIn(0f, cropRight - minSpan)
+                                                                var nB = (cropBottom + dy).coerceIn(cropTop + minSpan, 1f)
+                                                                if (targetNormRatio != null) {
+                                                                    val w = cropRight - nL
+                                                                    val h = (w / targetNormRatio).coerceIn(minSpan, 1f - cropTop)
+                                                                    nB = cropTop + h
+                                                                    nL = (cropRight - h * targetNormRatio).coerceIn(0f, cropRight - minSpan)
+                                                                }
+                                                                cropLeft = nL; cropBottom = nB
+                                                            }
+                                                        }
+                                                    }
+                                                } while (event.changes.any { it.pressed })
                                             }
-                                        },
-                                        onDrag = { change, _ ->
-                                            change.consume()
-                                            val bounds = calculateImageBounds(size.toSize(), currentBmp, rotationDegrees)
-                                            val norm = toNorm(change.position, bounds)
-                                            when (activeTool) {
-                                                MarkupTool.PEN, MarkupTool.MOSAIC, MarkupTool.REDACT -> {
-                                                    currentDragPoints = currentDragPoints + norm
-                                                }
-                                                MarkupTool.ARROW, MarkupTool.RECTANGLE -> {
-                                                    currentDragEnd = norm
-                                                }
-                                            }
-                                        },
-                                        onDragEnd = {
-                                            val normThickness = strokeThickness / 1000f
-                                            when (activeTool) {
-                                                MarkupTool.PEN -> {
-                                                    if (currentDragPoints.size > 1) {
-                                                        actions.add(DrawAction.PathStroke(currentDragPoints, selectedColor, normThickness))
-                                                    }
-                                                }
-                                                MarkupTool.MOSAIC -> {
-                                                    if (currentDragPoints.isNotEmpty()) {
-                                                        actions.add(DrawAction.Mosaic(currentDragPoints, 0.05f))
-                                                    }
-                                                }
-                                                MarkupTool.REDACT -> {
-                                                    if (currentDragPoints.isNotEmpty()) {
-                                                        actions.add(DrawAction.Redact(currentDragPoints, normThickness * 3f))
-                                                    }
-                                                }
-                                                MarkupTool.ARROW -> {
-                                                    if (currentDragStart != null && currentDragEnd != null && currentDragStart != currentDragEnd) {
-                                                        actions.add(DrawAction.Arrow(currentDragStart!!, currentDragEnd!!, selectedColor, normThickness))
-                                                    }
-                                                }
-                                                MarkupTool.RECTANGLE -> {
-                                                    if (currentDragStart != null && currentDragEnd != null && currentDragStart != currentDragEnd) {
-                                                        actions.add(DrawAction.Rectangle(currentDragStart!!, currentDragEnd!!, selectedColor, normThickness))
-                                                    }
-                                                }
-                                            }
-                                            currentDragPoints = emptyList()
-                                            currentDragStart = null
-                                            currentDragEnd = null
-                                        },
-                                        onDragCancel = {
-                                            currentDragPoints = emptyList()
-                                            currentDragStart = null
-                                            currentDragEnd = null
                                         }
-                                    )
+
+                                        EditorTab.SCANNER -> {
+                                            // Gestos de Escáner Mágico: arrastrar cualquiera de las 4 esquinas independientemente
+                                            awaitEachGesture {
+                                                val down = awaitFirstDown(requireUnconsumed = false)
+                                                val bounds = calculateImageBounds(size.toSize(), currentBmp, rotationDegrees)
+                                                val touchRadius = 56.dp.toPx()
+
+                                                val pts = listOf(
+                                                    fromNorm(docQuad.topLeft, bounds),
+                                                    fromNorm(docQuad.topRight, bounds),
+                                                    fromNorm(docQuad.bottomRight, bounds),
+                                                    fromNorm(docQuad.bottomLeft, bounds)
+                                                )
+                                                var activeCorner = -1
+                                                var minDist = touchRadius.toDouble()
+                                                pts.forEachIndexed { idx, p ->
+                                                    val d = hypot((down.position.x - p.x).toDouble(), (down.position.y - p.y).toDouble())
+                                                    if (d < minDist) {
+                                                        minDist = d
+                                                        activeCorner = idx
+                                                    }
+                                                }
+
+                                                if (activeCorner != -1) {
+                                                    down.consume()
+                                                    do {
+                                                        val event = awaitPointerEvent()
+                                                        val pointer = event.changes.firstOrNull { it.id == down.id }
+                                                            ?: event.changes.firstOrNull()
+                                                        if (pointer != null && pointer.pressed) {
+                                                            pointer.consume()
+                                                            val norm = toNorm(pointer.position, bounds)
+                                                            docQuad = when (activeCorner) {
+                                                                0 -> docQuad.copy(topLeft = Offset(norm.x.coerceIn(0.01f, 0.90f), norm.y.coerceIn(0.01f, 0.90f)))
+                                                                1 -> docQuad.copy(topRight = Offset(norm.x.coerceIn(0.10f, 0.99f), norm.y.coerceIn(0.01f, 0.90f)))
+                                                                2 -> docQuad.copy(bottomRight = Offset(norm.x.coerceIn(0.10f, 0.99f), norm.y.coerceIn(0.10f, 0.99f)))
+                                                                3 -> docQuad.copy(bottomLeft = Offset(norm.x.coerceIn(0.01f, 0.90f), norm.y.coerceIn(0.10f, 0.99f)))
+                                                                else -> docQuad
+                                                            }
+                                                        }
+                                                    } while (event.changes.any { it.pressed })
+                                                }
+                                            }
+                                        }
+
+                                        EditorTab.MARKUP -> {
+                                            detectDragGestures(
+                                                onDragStart = { offset ->
+                                                    val bounds = calculateImageBounds(size.toSize(), currentBmp, rotationDegrees)
+                                                    if (bounds.contains(offset)) {
+                                                        val norm = toNorm(offset, bounds)
+                                                        when (activeTool) {
+                                                            MarkupTool.PEN, MarkupTool.MOSAIC, MarkupTool.REDACT -> {
+                                                                currentDragPoints = listOf(norm)
+                                                            }
+                                                            MarkupTool.ARROW, MarkupTool.RECTANGLE -> {
+                                                                currentDragStart = norm
+                                                                currentDragEnd = norm
+                                                            }
+                                                        }
+                                                    }
+                                                },
+                                                onDrag = { change, _ ->
+                                                    change.consume()
+                                                    val bounds = calculateImageBounds(size.toSize(), currentBmp, rotationDegrees)
+                                                    val norm = toNorm(change.position, bounds)
+                                                    when (activeTool) {
+                                                        MarkupTool.PEN, MarkupTool.MOSAIC, MarkupTool.REDACT -> {
+                                                            currentDragPoints = currentDragPoints + norm
+                                                        }
+                                                        MarkupTool.ARROW, MarkupTool.RECTANGLE -> {
+                                                            currentDragEnd = norm
+                                                        }
+                                                    }
+                                                },
+                                                onDragEnd = {
+                                                    val normThickness = strokeThickness / 1000f
+                                                    when (activeTool) {
+                                                        MarkupTool.PEN -> {
+                                                            if (currentDragPoints.size > 1) {
+                                                                actions.add(DrawAction.PathStroke(currentDragPoints, selectedColor, normThickness))
+                                                            }
+                                                        }
+                                                        MarkupTool.MOSAIC -> {
+                                                            if (currentDragPoints.isNotEmpty()) {
+                                                                actions.add(DrawAction.Mosaic(currentDragPoints, 0.05f))
+                                                            }
+                                                        }
+                                                        MarkupTool.REDACT -> {
+                                                            if (currentDragPoints.isNotEmpty()) {
+                                                                actions.add(DrawAction.Redact(currentDragPoints, normThickness * 3f))
+                                                            }
+                                                        }
+                                                        MarkupTool.ARROW -> {
+                                                            if (currentDragStart != null && currentDragEnd != null && currentDragStart != currentDragEnd) {
+                                                                actions.add(DrawAction.Arrow(currentDragStart!!, currentDragEnd!!, selectedColor, normThickness))
+                                                            }
+                                                        }
+                                                        MarkupTool.RECTANGLE -> {
+                                                            if (currentDragStart != null && currentDragEnd != null && currentDragStart != currentDragEnd) {
+                                                                actions.add(DrawAction.Rectangle(currentDragStart!!, currentDragEnd!!, selectedColor, normThickness))
+                                                            }
+                                                        }
+                                                    }
+                                                    currentDragPoints = emptyList()
+                                                    currentDragStart = null
+                                                    currentDragEnd = null
+                                                },
+                                                onDragCancel = {
+                                                    currentDragPoints = emptyList()
+                                                    currentDragStart = null
+                                                    currentDragEnd = null
+                                                }
+                                            )
+                                        }
+
+                                        else -> {}
+                                    }
                                 }
                         ) {
                             val bounds = calculateImageBounds(size, currentBmp, rotationDegrees)
 
-                            // 1. Dibujar imagen de fondo con rotación, filtro y espejo
+                            // 1. Matriz de dibujo de la imagen con rotación y espejo
                             val matrix = Matrix().apply {
                                 val scaleX = bounds.width / currentBmp.width * (if (isFlippedHorizontal) -1f else 1f)
                                 val scaleY = bounds.height / currentBmp.height
@@ -455,42 +747,89 @@ fun PhotoEditorDialog(
                                 postTranslate(bounds.left + if (isFlippedHorizontal) bounds.width else 0f, bounds.top)
                             }
 
-                            // Previsualizar bitmap con drawContext nativo
-                            drawIntoCanvas { canvas ->
-                                canvas.nativeCanvas.save()
-                                val paint = Paint().apply {
-                                    isAntiAlias = true
-                                    isFilterBitmap = true
-                                    when (activeFilter) {
-                                        ImageFilterMode.DOC_BW -> {
-                                            val cm = ColorMatrix(floatArrayOf(
-                                                2.2f, 0f, 0f, 0f, -140f,
-                                                0f, 2.2f, 0f, 0f, -140f,
-                                                0f, 0f, 2.2f, 0f, -140f,
-                                                0f, 0f, 0f, 1f, 0f
-                                            ))
-                                            val gray = ColorMatrix().apply { setSaturation(0f) }
-                                            cm.preConcat(gray)
-                                            colorFilter = ColorMatrixColorFilter(cm)
-                                        }
-                                        ImageFilterMode.GRAYSCALE -> {
-                                            colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
-                                        }
-                                        ImageFilterMode.ENHANCE -> {
-                                            val cm = ColorMatrix(floatArrayOf(
-                                                1.25f, 0f, 0f, 0f, -15f,
-                                                0f, 1.25f, 0f, 0f, -15f,
-                                                0f, 0f, 1.25f, 0f, -15f,
-                                                0f, 0f, 0f, 1f, 0f
-                                            ))
-                                            cm.postConcat(ColorMatrix().apply { setSaturation(1.3f) })
-                                            colorFilter = ColorMatrixColorFilter(cm)
-                                        }
-                                        ImageFilterMode.NONE -> {}
+                            val activePaint = Paint().apply {
+                                isAntiAlias = true
+                                isFilterBitmap = true
+                                when (activeFilter) {
+                                    ImageFilterMode.DOC_BW -> {
+                                        val cm = ColorMatrix(floatArrayOf(
+                                            2.2f, 0f, 0f, 0f, -140f,
+                                            0f, 2.2f, 0f, 0f, -140f,
+                                            0f, 0f, 2.2f, 0f, -140f,
+                                            0f, 0f, 0f, 1f, 0f
+                                        ))
+                                        val gray = ColorMatrix().apply { setSaturation(0f) }
+                                        cm.preConcat(gray)
+                                        colorFilter = ColorMatrixColorFilter(cm)
                                     }
+                                    ImageFilterMode.GRAYSCALE -> {
+                                        colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) })
+                                    }
+                                    ImageFilterMode.ENHANCE -> {
+                                        val cm = ColorMatrix(floatArrayOf(
+                                            1.25f, 0f, 0f, 0f, -15f,
+                                            0f, 1.25f, 0f, 0f, -15f,
+                                            0f, 0f, 1.25f, 0f, -15f,
+                                            0f, 0f, 0f, 1f, 0f
+                                        ))
+                                        cm.postConcat(ColorMatrix().apply { setSaturation(1.3f) })
+                                        colorFilter = ColorMatrixColorFilter(cm)
+                                    }
+                                    ImageFilterMode.NONE -> {}
                                 }
-                                canvas.nativeCanvas.drawBitmap(currentBmp, matrix, paint)
-                                canvas.nativeCanvas.restore()
+                            }
+
+                            // Pintura grisácea/oscurecida para las zonas que quedan FUERA del recorte o escáner
+                            val dimmedGrayPaint = Paint().apply {
+                                isAntiAlias = true
+                                isFilterBitmap = true
+                                val gray = ColorMatrix().apply { setSaturation(0f) }
+                                val dim = ColorMatrix(floatArrayOf(
+                                    0.42f, 0f, 0f, 0f, 0f,
+                                    0f, 0.42f, 0f, 0f, 0f,
+                                    0f, 0f, 0.42f, 0f, 0f,
+                                    0f, 0f, 0f, 1f, 0f
+                                ))
+                                dim.preConcat(gray)
+                                colorFilter = ColorMatrixColorFilter(dim)
+                            }
+
+                            // Previsualizar bitmap:
+                            // En CROP o SCANNER, el exterior se ve grisáceo/oscuro y el interior en color vivo
+                            drawIntoCanvas { canvas ->
+                                val nc = canvas.nativeCanvas
+                                if (activeTab == EditorTab.CROP) {
+                                    // Fondo completo en grisáceo oscurecido
+                                    nc.drawBitmap(currentBmp, matrix, dimmedGrayPaint)
+                                    // Interior del recuadro a todo color
+                                    val cTL = fromNorm(Offset(cropLeft, cropTop), bounds)
+                                    val cBR = fromNorm(Offset(cropRight, cropBottom), bounds)
+                                    nc.save()
+                                    nc.clipRect(cTL.x, cTL.y, cBR.x, cBR.y)
+                                    nc.drawBitmap(currentBmp, matrix, activePaint)
+                                    nc.restore()
+                                } else if (activeTab == EditorTab.SCANNER) {
+                                    // Fondo completo en grisáceo oscurecido
+                                    nc.drawBitmap(currentBmp, matrix, dimmedGrayPaint)
+                                    // Interior del polígono de 4 esquinas a todo color
+                                    val pTL = fromNorm(docQuad.topLeft, bounds)
+                                    val pTR = fromNorm(docQuad.topRight, bounds)
+                                    val pBR = fromNorm(docQuad.bottomRight, bounds)
+                                    val pBL = fromNorm(docQuad.bottomLeft, bounds)
+                                    val clipPath = android.graphics.Path().apply {
+                                        moveTo(pTL.x, pTL.y)
+                                        lineTo(pTR.x, pTR.y)
+                                        lineTo(pBR.x, pBR.y)
+                                        lineTo(pBL.x, pBL.y)
+                                        close()
+                                    }
+                                    nc.save()
+                                    nc.clipPath(clipPath)
+                                    nc.drawBitmap(currentBmp, matrix, activePaint)
+                                    nc.restore()
+                                } else {
+                                    nc.drawBitmap(currentBmp, matrix, activePaint)
+                                }
                             }
 
                             // 2. Dibujar acciones guardadas en el historial
@@ -498,7 +837,7 @@ fun PhotoEditorDialog(
                                 renderAction(action, bounds)
                             }
 
-                            // 3. Dibujar acción en curso (arrastre activo)
+                            // 3. Dibujar acción en curso (arrastre activo en MARKUP)
                             if (currentDragPoints.isNotEmpty()) {
                                 when (activeTool) {
                                     MarkupTool.PEN -> {
@@ -526,6 +865,90 @@ fun PhotoEditorDialog(
                                     else -> {}
                                 }
                             }
+
+                            // 4. Overlay visual del marco de Recorte (regla de tercios + 4 esquinas en L)
+                            if (activeTab == EditorTab.CROP) {
+                                val cTL = fromNorm(Offset(cropLeft, cropTop), bounds)
+                                val cBR = fromNorm(Offset(cropRight, cropBottom), bounds)
+                                val rectW = (cBR.x - cTL.x).coerceAtLeast(1f)
+                                val rectH = (cBR.y - cTL.y).coerceAtLeast(1f)
+
+                                // Borde principal
+                                drawRect(
+                                    color = FlashCyan,
+                                    topLeft = cTL,
+                                    size = Size(rectW, rectH),
+                                    style = Stroke(width = 2.dp.toPx())
+                                )
+                                // Rejilla de regla de tercios (3x3)
+                                val gridColor = Color.White.copy(alpha = 0.45f)
+                                val gridStroke = 1.dp.toPx()
+                                for (i in 1..2) {
+                                    val vx = cTL.x + rectW * (i / 3f)
+                                    drawLine(gridColor, Offset(vx, cTL.y), Offset(vx, cBR.y), strokeWidth = gridStroke)
+                                    val hy = cTL.y + rectH * (i / 3f)
+                                    drawLine(gridColor, Offset(cTL.x, hy), Offset(cBR.x, hy), strokeWidth = gridStroke)
+                                }
+                                // 4 escuadras gruesas en las esquinas para agarrar fácilmente
+                                val arm = 22.dp.toPx().coerceAtMost(minOf(rectW, rectH) / 2.2f)
+                                val cornerStroke = 4.dp.toPx()
+                                // TL
+                                drawLine(FlashCyan, cTL, Offset(cTL.x + arm, cTL.y), strokeWidth = cornerStroke, cap = StrokeCap.Round)
+                                drawLine(FlashCyan, cTL, Offset(cTL.x, cTL.y + arm), strokeWidth = cornerStroke, cap = StrokeCap.Round)
+                                // TR
+                                val cTR = Offset(cBR.x, cTL.y)
+                                drawLine(FlashCyan, cTR, Offset(cTR.x - arm, cTR.y), strokeWidth = cornerStroke, cap = StrokeCap.Round)
+                                drawLine(FlashCyan, cTR, Offset(cTR.x, cTR.y + arm), strokeWidth = cornerStroke, cap = StrokeCap.Round)
+                                // BR
+                                drawLine(FlashCyan, cBR, Offset(cBR.x - arm, cBR.y), strokeWidth = cornerStroke, cap = StrokeCap.Round)
+                                drawLine(FlashCyan, cBR, Offset(cBR.x, cBR.y - arm), strokeWidth = cornerStroke, cap = StrokeCap.Round)
+                                // BL
+                                val cBL = Offset(cTL.x, cBR.y)
+                                drawLine(FlashCyan, cBL, Offset(cBL.x + arm, cBL.y), strokeWidth = cornerStroke, cap = StrokeCap.Round)
+                                drawLine(FlashCyan, cBL, Offset(cBL.x, cBL.y - arm), strokeWidth = cornerStroke, cap = StrokeCap.Round)
+                            }
+
+                            // 5. Overlay visual del Escáner Mágico (polígono de 4 esquinas libres)
+                            if (activeTab == EditorTab.SCANNER) {
+                                val pTL = fromNorm(docQuad.topLeft, bounds)
+                                val pTR = fromNorm(docQuad.topRight, bounds)
+                                val pBR = fromNorm(docQuad.bottomRight, bounds)
+                                val pBL = fromNorm(docQuad.bottomLeft, bounds)
+
+                                val edgeStroke = 2.5.dp.toPx()
+                                drawLine(FlashGreen, pTL, pTR, strokeWidth = edgeStroke)
+                                drawLine(FlashGreen, pTR, pBR, strokeWidth = edgeStroke)
+                                drawLine(FlashGreen, pBR, pBL, strokeWidth = edgeStroke)
+                                drawLine(FlashGreen, pBL, pTL, strokeWidth = edgeStroke)
+
+                                listOf(pTL, pTR, pBR, pBL).forEach { corner ->
+                                    drawCircle(
+                                        color = FlashCyan.copy(alpha = 0.25f),
+                                        radius = 18.dp.toPx(),
+                                        center = corner
+                                    )
+                                    drawCircle(
+                                        color = SurfaceDark,
+                                        radius = 11.dp.toPx(),
+                                        center = corner
+                                    )
+                                    drawCircle(
+                                        color = FlashCyan,
+                                        radius = 11.dp.toPx(),
+                                        center = corner,
+                                        style = Stroke(width = 2.5.dp.toPx())
+                                    )
+                                    drawCircle(
+                                        color = FlashGreen,
+                                        radius = 3.dp.toPx(),
+                                        center = corner
+                                    )
+                                }
+                            }
+                        }
+
+                        if (isProcessingScan) {
+                            CircularProgressIndicator(color = FlashCyan)
                         }
                     } else {
                         CircularProgressIndicator(color = FlashCyan)
@@ -542,6 +965,183 @@ fun PhotoEditorDialog(
                 ) {
                     // Contenido contextual según la pestaña activa
                     when (activeTab) {
+                        EditorTab.CROP -> {
+                            // Selector de proporciones rápidas (Libre, 1:1, 4:3, 3:4, 16:9, 9:16, A4)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                for (preset in CropAspectPreset.values()) {
+                                    FilterBadge(
+                                        label = preset.label,
+                                        selected = cropPreset == preset,
+                                        onClick = { applyCropPreset(preset, workingBitmap) }
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                ActionButton(
+                                    icon = Icons.Default.Undo,
+                                    text = "Restablecer",
+                                    onClick = {
+                                        cropPreset = CropAspectPreset.FREE
+                                        cropLeft = 0.05f; cropTop = 0.05f; cropRight = 0.95f; cropBottom = 0.95f
+                                    }
+                                )
+                                Surface(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            val bmp = workingBitmap ?: return@clickable
+                                            isProcessingScan = true
+                                            coroutineScope.launch(Dispatchers.IO) {
+                                                val baked = getBakedBitmap(bmp)
+                                                val cropped = DocumentScannerHelper.cropBitmapNormalized(
+                                                    baked, cropLeft, cropTop, cropRight, cropBottom
+                                                )
+                                                withContext(Dispatchers.Main) {
+                                                    bitmapUndoStack.add(bmp)
+                                                    workingBitmap = cropped
+                                                    rotationDegrees = 0
+                                                    isFlippedHorizontal = false
+                                                    actions.clear()
+                                                    cropPreset = CropAspectPreset.FREE
+                                                    cropLeft = 0.05f; cropTop = 0.05f; cropRight = 0.95f; cropBottom = 0.95f
+                                                    hasAutoDetectedScanner = false
+                                                    isProcessingScan = false
+                                                    Toast.makeText(context, "✂️ Recorte aplicado (${cropped.width}×${cropped.height})", Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                        },
+                                    color = FlashCyan,
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(Icons.Default.Check, contentDescription = null, tint = BgDark, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("Aplicar recorte", color = BgDark, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+
+                        EditorTab.SCANNER -> {
+                            Text(
+                                text = "Arrastra las 4 esquinas al borde del documento/cartel y pulsa Enderezar",
+                                color = TextSecondary,
+                                fontSize = 11.sp,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                ActionButton(
+                                    icon = Icons.Default.AutoFixHigh,
+                                    text = "Auto-detectar",
+                                    onClick = {
+                                        val bmp = workingBitmap ?: return@ActionButton
+                                        isProcessingScan = true
+                                        coroutineScope.launch(Dispatchers.IO) {
+                                            val baked = getBakedBitmap(bmp)
+                                            val detected = DocumentScannerHelper.detectDocumentCorners(baked)
+                                            withContext(Dispatchers.Main) {
+                                                docQuad = detected
+                                                isProcessingScan = false
+                                                Toast.makeText(context, "✨ Bordes detectados", Toast.LENGTH_SHORT).show()
+                                            }
+                                        }
+                                    }
+                                )
+
+                                Surface(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            val bmp = workingBitmap ?: return@clickable
+                                            isProcessingScan = true
+                                            coroutineScope.launch(Dispatchers.IO) {
+                                                val baked = getBakedBitmap(bmp)
+                                                val warped = DocumentScannerHelper.warpPerspectiveDocument(baked, docQuad)
+                                                withContext(Dispatchers.Main) {
+                                                    bitmapUndoStack.add(bmp)
+                                                    workingBitmap = warped
+                                                    rotationDegrees = 0
+                                                    isFlippedHorizontal = false
+                                                    actions.clear()
+                                                    docQuad = DocumentQuad()
+                                                    isProcessingScan = false
+                                                    activeTab = EditorTab.FILTERS
+                                                    Toast.makeText(context, "📄 Documento enderezado", Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                        },
+                                    color = FlashCyan,
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(Icons.Default.DocumentScanner, contentDescription = null, tint = BgDark, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text("Enderezar", color = BgDark, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+
+                                Surface(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            val bmp = workingBitmap ?: return@clickable
+                                            isProcessingScan = true
+                                            coroutineScope.launch(Dispatchers.IO) {
+                                                val baked = getBakedBitmap(bmp)
+                                                val warped = DocumentScannerHelper.warpPerspectiveDocument(baked, docQuad)
+                                                withContext(Dispatchers.Main) {
+                                                    bitmapUndoStack.add(bmp)
+                                                    workingBitmap = warped
+                                                    rotationDegrees = 0
+                                                    isFlippedHorizontal = false
+                                                    actions.clear()
+                                                    activeFilter = ImageFilterMode.DOC_BW
+                                                    docQuad = DocumentQuad()
+                                                    isProcessingScan = false
+                                                    activeTab = EditorTab.FILTERS
+                                                    Toast.makeText(context, "🖨️ Escaneado en B/N listo", Toast.LENGTH_SHORT).show()
+                                                }
+                                            }
+                                        },
+                                    color = FlashGreen,
+                                    shape = RoundedCornerShape(10.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(Icons.Default.Check, contentDescription = null, tint = BgDark, modifier = Modifier.size(16.dp))
+                                        Spacer(modifier = Modifier.width(5.dp))
+                                        Text("Escanear B/N", color = BgDark, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+
                         EditorTab.MARKUP -> {
                             // Sub-barra de herramientas: Pincel, Flecha, Caja, Censura, Tachador
                             Row(
@@ -684,15 +1284,18 @@ fun PhotoEditorDialog(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    // Selector de Pestaña Principal (Anotar / Girar / Filtros / Calidad)
+                    // Selector de Pestaña Principal (Recortar / Escáner / Anotar / Girar / Filtros / Tamaño)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
                             .background(SurfaceDarkVariant)
+                            .horizontalScroll(rememberScrollState())
                             .padding(4.dp),
-                        horizontalArrangement = Arrangement.SpaceAround
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
+                        TabBadge("Recortar", Icons.Default.Crop, activeTab == EditorTab.CROP) { activeTab = EditorTab.CROP }
+                        TabBadge("Escáner", Icons.Default.DocumentScanner, activeTab == EditorTab.SCANNER) { activeTab = EditorTab.SCANNER }
                         TabBadge("Anotar", Icons.Default.Draw, activeTab == EditorTab.MARKUP) { activeTab = EditorTab.MARKUP }
                         TabBadge("Girar", Icons.Default.RotateRight, activeTab == EditorTab.ROTATE) { activeTab = EditorTab.ROTATE }
                         TabBadge("Filtros", Icons.Default.Filter, activeTab == EditorTab.FILTERS) { activeTab = EditorTab.FILTERS }
