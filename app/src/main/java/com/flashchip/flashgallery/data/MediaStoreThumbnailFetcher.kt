@@ -1,4 +1,4 @@
-// Version 1.01 - FlashGallery
+// Version 1.32 - FlashGallery
 // Developed for FlashChip by WoRFReD
 
 package com.flashchip.flashgallery.data
@@ -21,8 +21,9 @@ import kotlinx.coroutines.withContext
 
 /**
  * Fetcher ultra-rapido que consulta los thumbnails pre-generados por hardware de Android
- * a traves de ContentResolver.loadThumbnail en lugar de decodificar imagenes originales
- * completas de 50 Megapixeles.
+ * a traves de ContentResolver.loadThumbnail en alta nitidez (hasta 512x512).
+ * Si Android devuelve un mini-thumbnail EXIF demasiado pequeño (< 55% del tamaño pedido),
+ * delega automaticamente a Coil para decodificar una miniatura nitida real en ARGB_8888.
  */
 class MediaStoreThumbnailFetcher(
     private val context: Context,
@@ -32,16 +33,22 @@ class MediaStoreThumbnailFetcher(
 
     override suspend fun fetch(): FetchResult? = withContext(Dispatchers.IO) {
         // Solo interceptar peticiones de miniaturas (<= 512px); para el visor a pantalla completa dejar foto HD original
-        val isThumbnailRequest = when (val w = options.size.width) {
-            is coil.size.Dimension.Pixels -> w.px <= 512
-            else -> false
+        val requestedPx = when (val w = options.size.width) {
+            is coil.size.Dimension.Pixels -> if (w.px <= 512) w.px else return@withContext null
+            else -> return@withContext null
         }
-        if (!isThumbnailRequest) return@withContext null
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             try {
-                // Solicitar directamente el thumbnail nativo de 256x256 al sistema Android
-                val bitmap = context.contentResolver.loadThumbnail(data, Size(256, 256), null)
+                val targetPx = requestedPx.coerceIn(256, 512)
+                val bitmap = context.contentResolver.loadThumbnail(data, Size(targetPx, targetPx), null)
+                val isVideoUri = data.toString().contains("/video/", ignoreCase = true)
+                // Si es una foto y Android devolvió un thumbnail EXIF diminuto (ej. 160x120),
+                // rechazamos ese stub borroso para que Coil decodifique una miniatura nítida real.
+                val maxDim = maxOf(bitmap.width, bitmap.height)
+                if (!isVideoUri && maxDim < (targetPx * 0.6f).toInt()) {
+                    return@withContext null
+                }
                 return@withContext DrawableResult(
                     drawable = BitmapDrawable(context.resources, bitmap),
                     isSampled = true,

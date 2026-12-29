@@ -1,4 +1,4 @@
-// Version 1.25 - FlashGallery
+// Version 1.32 - FlashGallery
 // Developed for FlashChip by WoRFReD
 
 package com.flashchip.flashgallery.ui.screens
@@ -278,6 +278,7 @@ fun PhotosScreen(
                         item = media,
                         isSelected = isSelected,
                         isSelectionMode = isSelectionMode,
+                        gridColumns = gridColumns,
                         onClick = {
                             if (isSelectionMode) {
                                 onToggleSelectMedia(media)
@@ -384,6 +385,7 @@ fun PhotosScreen(
                                         item = item.item,
                                         isSelected = isSelected,
                                         isSelectionMode = isSelectionMode,
+                                        gridColumns = gridColumns,
                                         onClick = {
                                             if (isSelectionMode) {
                                                 onToggleSelectMedia(item.item)
@@ -891,10 +893,12 @@ fun MediaThumbnailItem(
     item: MediaItem,
     isSelected: Boolean,
     isSelectionMode: Boolean,
+    gridColumns: Int = 3,
     onClick: () -> Unit,
     onLongClick: () -> Unit
 ) {
     val context = LocalContext.current
+    val thumbPx = if (gridColumns <= 3) 480 else 256
 
     Box(
         modifier = Modifier
@@ -907,15 +911,15 @@ fun MediaThumbnailItem(
             )
             .background(SurfaceDark)
     ) {
-        // Miniatura instantanea via Coil utilizando la cache de thumbnails por hardware
+        // Miniatura nítida en ARGB_8888 adaptada a la densidad de columnas (480px en 3 col, 256px en 5 col)
         AsyncImage(
             model = ImageRequest.Builder(context)
                 .data(item.uri)
                 .crossfade(false)
-                .size(256)
-                .allowRgb565(true)
-                .memoryCacheKey("thumb_${item.id}")
-                .diskCacheKey("thumb_${item.id}")
+                .size(thumbPx)
+                .allowRgb565(false)
+                .memoryCacheKey("thumb_hd_${item.id}_$thumbPx")
+                .diskCacheKey("thumb_hd_${item.id}_$thumbPx")
                 .build(),
             contentDescription = item.name,
             contentScale = ContentScale.Crop,
@@ -1009,7 +1013,8 @@ fun AppFolderCard(
                     model = ImageRequest.Builder(context)
                         .data(folder.coverItem.uri)
                         .crossfade(true)
-                        .size(400)
+                        .size(512)
+                        .allowRgb565(false)
                         .build(),
                     contentDescription = folder.appName,
                     contentScale = ContentScale.Crop,

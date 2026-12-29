@@ -512,7 +512,8 @@ private fun RecentFileCard(
                         model = ImageRequest.Builder(context)
                             .data(item.file)
                             .crossfade(false)
-                            .size(160)
+                            .size(224)
+                            .allowRgb565(false)
                             .build(),
                         contentDescription = item.name,
                         contentScale = ContentScale.Crop,

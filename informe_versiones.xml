@@ -6,8 +6,8 @@
         <Autor>WoRFReD</Autor>
         <Canal>FlashChip</Canal>
         <FechaCreacion>Octubre 2026</FechaCreacion>
-        <VersionActual>1.31</VersionActual>
-        <VersionCodeActual>131</VersionCodeActual>
+        <VersionActual>1.32</VersionActual>
+        <VersionCodeActual>132</VersionCodeActual>
         <UbicacionProyecto>C:\APPs_Atigravity\FlashGallery_APK</UbicacionProyecto>
     </Proyecto>
 
@@ -412,6 +412,18 @@
                 <Cambio tipo="nueva_funcion">Nueva PickerActivity dedicada al Modo Selector (ACTION_GET_CONTENT y ACTION_PICK) para que FlashGallery aparezca en el selector de archivos de Antigravity, Chrome, WhatsApp, Telegram y cualquier otra app.</Cambio>
                 <Cambio tipo="nueva_funcion">Soporte de selección simple (1 toque) y selección múltiple (EXTRA_ALLOW_MULTIPLE con ClipData) sobre Fotos y Vídeos, Recientes y Documentos.</Cambio>
                 <Cambio tipo="seguridad">Actividad dedicada con launchMode estándar y entrega de URIs seguros mediante FileProvider/MediaStore con FLAG_GRANT_READ_URI_PERMISSION.</Cambio>
+            </Cambios>
+        </Version>
+        <!-- ========================================== -->
+        <!-- Versión 1.32                               -->
+        <!-- ========================================== -->
+        <Version id="1.32" codigo="132">
+            <Fecha>29/12/2026</Fecha>
+            <Titulo>Miniaturas HD nítidas (480px en ARGB_8888) sin perder fluidez</Titulo>
+            <Cambios>
+                <Cambio tipo="interfaz">Resolución adaptativa de miniaturas a 480x480 px en 3 columnas (256px en 5 columnas), portadas de carpetas a 512px y miniaturas de Recientes a 224px.</Cambio>
+                <Cambio tipo="interfaz">Color completo de 32 bits (ARGB_8888, desactivando RGB_565) eliminando artefactos y banding en capturas de pantalla.</Cambio>
+                <Cambio tipo="optimizacion">Filtro inteligente en MediaStoreThumbnailFetcher que descarta mini-thumbnails EXIF borrosos y decodifica miniaturas nítidas cacheadas en Coil.</Cambio>
             </Cambios>
         </Version>
     </HistorialVersiones>

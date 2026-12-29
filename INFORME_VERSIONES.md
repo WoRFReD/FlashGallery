@@ -1,7 +1,7 @@
 # 📋 HISTORIAL Y CONTROL DE VERSIONES
 > **Proyecto:** FlashGallery  
 > **Autor:** WoRFReD • **Canal:** FlashChip (https://youtube.com/@flashchiped)  
-> **Versión Actual:** 1.31 • **Código:** 131 • **Fecha de Inicio:** 14/10/2026  
+> **Versión Actual:** 1.32 • **Código:** 132 • **Fecha de Inicio:** 14/10/2026  
 > **Ubicación:** C:\APPs_Atigravity\FlashGallery_APK  
 
 ---
@@ -13,6 +13,15 @@ Cada nueva versión debe documentar sus modificaciones usando estos identificado
 * 🔴 **[CORRECCION]**: Solución de bugs, crashes, cierres inesperados o fallos de compilación.
 * 🔵 **[OPTIMIZACION]**: Reducción de tiempos de carga, memoria, peso de APK o rendimiento.
 * 🟣 **[SEGURIDAD]**: Permisos de Android, firmas, certificados o compatibilidad.
+
+---
+
+## 🚀 Versión 1.32 (Código: 132) — 29/12/2026
+### *Miniaturas HD nítidas (480px en ARGB_8888) sin perder fluidez*
+
+* 🟡 **[INTERFAZ]**: Mejora notable de nitidez en miniaturas de la galería: resolución adaptativa a **480×480 px** en vista de 3 columnas (y 256×256 px en 5 columnas), portadas de carpetas a **512 px** y miniaturas de Recientes a **224 px**.
+* 🟡 **[INTERFAZ]**: Color completo de 32 bits (`ARGB_8888`, desactivando `RGB_565`) eliminando el grano y los cortes de color en capturas de pantalla y degradados.
+* 🔵 **[OPTIMIZACION]**: Filtro inteligente en `MediaStoreThumbnailFetcher`: si Android devuelve un mini-thumbnail EXIF borroso (como 160×120 px) al pedir 480 px, delega automáticamente a Coil para decodificar y cachear en disco una miniatura nítida real.
 
 ---
 
