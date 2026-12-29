@@ -1,4 +1,4 @@
-// Version 1.32 - FlashGallery
+// Version 1.33 - FlashGallery
 // Developed for FlashChip by WoRFReD
 
 package com.flashchip.flashgallery.ui.screens
@@ -52,6 +52,7 @@ import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.ViewModule
+import androidx.compose.material.icons.filled.ZoomOutMap
 import androidx.compose.material.icons.outlined.Circle
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -113,6 +114,7 @@ fun PhotosScreen(
     onToggleColumns: () -> Unit,
     onSelectFolder: (AppFolder?) -> Unit,
     onMediaClick: (MediaItem) -> Unit,
+    onPreviewMedia: ((MediaItem) -> Unit)? = null,
     onToggleSelectMedia: (MediaItem) -> Unit,
     onSelectMediaRange: (MediaItem) -> Unit,
     onSelectMonthBatch: (GalleryItem.MonthHeader) -> Unit
@@ -292,7 +294,8 @@ fun PhotosScreen(
                             } else {
                                 onToggleSelectMedia(media)
                             }
-                        }
+                        },
+                        onPreviewClick = onPreviewMedia?.let { preview -> { preview(media) } }
                     )
                 }
             }
@@ -399,7 +402,8 @@ fun PhotosScreen(
                                             } else {
                                                 onToggleSelectMedia(item.item)
                                             }
-                                        }
+                                        },
+                                        onPreviewClick = onPreviewMedia?.let { preview -> { preview(item.item) } }
                                     )
                                 }
                             }
@@ -895,7 +899,8 @@ fun MediaThumbnailItem(
     isSelectionMode: Boolean,
     gridColumns: Int = 3,
     onClick: () -> Unit,
-    onLongClick: () -> Unit
+    onLongClick: () -> Unit,
+    onPreviewClick: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val thumbPx = if (gridColumns <= 3) 480 else 256
@@ -978,6 +983,28 @@ fun MediaThumbnailItem(
                     tint = if (isSelected) FlashCyan else Color.White.copy(alpha = 0.8f),
                     modifier = Modifier.size(20.dp)
                 )
+            }
+
+            // Botón rápido (esquina inferior izquierda) para ampliar y ver la foto/vídeo sin perder la selección
+            if (isSelectionMode && onPreviewClick != null) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomStart)
+                        .padding(4.dp)
+                        .size(26.dp)
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.72f))
+                        .border(1.dp, FlashCyan.copy(alpha = 0.75f), CircleShape)
+                        .clickable { onPreviewClick() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ZoomOutMap,
+                        contentDescription = "Ver a pantalla completa sin deseleccionar",
+                        tint = FlashCyan,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
             }
         }
     }

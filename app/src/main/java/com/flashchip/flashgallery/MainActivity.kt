@@ -1,4 +1,4 @@
-// Version 1.28 - FlashGallery
+// Version 1.33 - FlashGallery
 // Developed for FlashChip by WoRFReD
 
 package com.flashchip.flashgallery
@@ -635,6 +635,7 @@ fun FlashGalleryApp(viewModel: MainViewModel) {
                         onToggleColumns = { viewModel.toggleGridColumns() },
                         onSelectFolder = { viewModel.openAppFolder(it) },
                         onMediaClick = { viewModel.openViewer(it) },
+                        onPreviewMedia = { viewModel.openViewer(it) },
                         onToggleSelectMedia = { viewModel.toggleSelectMedia(it) },
                         onSelectMediaRange = { targetMedia ->
                             val count = viewModel.selectMediaRangeTo(targetMedia)

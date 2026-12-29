@@ -6,8 +6,8 @@
         <Autor>WoRFReD</Autor>
         <Canal>FlashChip</Canal>
         <FechaCreacion>Octubre 2026</FechaCreacion>
-        <VersionActual>1.32</VersionActual>
-        <VersionCodeActual>132</VersionCodeActual>
+        <VersionActual>1.33</VersionActual>
+        <VersionCodeActual>133</VersionCodeActual>
         <UbicacionProyecto>C:\APPs_Atigravity\FlashGallery_APK</UbicacionProyecto>
     </Proyecto>
 
@@ -424,6 +424,17 @@
                 <Cambio tipo="interfaz">Resolución adaptativa de miniaturas a 480x480 px en 3 columnas (256px en 5 columnas), portadas de carpetas a 512px y miniaturas de Recientes a 224px.</Cambio>
                 <Cambio tipo="interfaz">Color completo de 32 bits (ARGB_8888, desactivando RGB_565) eliminando artefactos y banding en capturas de pantalla.</Cambio>
                 <Cambio tipo="optimizacion">Filtro inteligente en MediaStoreThumbnailFetcher que descarta mini-thumbnails EXIF borrosos y decodifica miniaturas nítidas cacheadas en Coil.</Cambio>
+            </Cambios>
+        </Version>
+        <!-- ========================================== -->
+        <!-- Versión 1.33                               -->
+        <!-- ========================================== -->
+        <Version id="1.33" codigo="133">
+            <Fecha>29/12/2026</Fecha>
+            <Titulo>Vista previa rápida en modo selección sin perder las fotos marcadas</Titulo>
+            <Cambios>
+                <Cambio tipo="nueva_funcion">Botón de vista previa rápida en modo selección (esquina inferior izquierda con icono de 4 flechas ZoomOutMap): abre cualquier foto o vídeo a pantalla completa y al pulsar Atrás vuelve al modo selección manteniendo intactas todas las fotos marcadas.</Cambio>
+                <Cambio tipo="interfaz">Botón circular flotante semi-transparente con borde neón FlashCyan en Línea de tiempo y carpetas de apps.</Cambio>
             </Cambios>
         </Version>
     </HistorialVersiones>

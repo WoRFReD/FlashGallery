@@ -1,7 +1,7 @@
 # 📋 HISTORIAL Y CONTROL DE VERSIONES
 > **Proyecto:** FlashGallery  
 > **Autor:** WoRFReD • **Canal:** FlashChip (https://youtube.com/@flashchiped)  
-> **Versión Actual:** 1.32 • **Código:** 132 • **Fecha de Inicio:** 14/10/2026  
+> **Versión Actual:** 1.33 • **Código:** 133 • **Fecha de Inicio:** 14/10/2026  
 > **Ubicación:** C:\APPs_Atigravity\FlashGallery_APK  
 
 ---
@@ -13,6 +13,14 @@ Cada nueva versión debe documentar sus modificaciones usando estos identificado
 * 🔴 **[CORRECCION]**: Solución de bugs, crashes, cierres inesperados o fallos de compilación.
 * 🔵 **[OPTIMIZACION]**: Reducción de tiempos de carga, memoria, peso de APK o rendimiento.
 * 🟣 **[SEGURIDAD]**: Permisos de Android, firmas, certificados o compatibilidad.
+
+---
+
+## 🚀 Versión 1.33 (Código: 133) — 29/12/2026
+### *Vista previa rápida en modo selección sin perder las fotos marcadas*
+
+* 🟢 **[NUEVA_FUNCION]**: Botón de vista previa rápida en modo selección (esquina inferior izquierda de cada miniatura con icono de 4 flechas `ZoomOutMap` en `FlashCyan`): permite abrir cualquier foto o vídeo a pantalla completa mientras estás seleccionando un lote, comprobar si quieres borrarlo o conservarlo y volver con el botón Atrás del móvil **sin deseleccionar ninguna de las fotos ya marcadas**.
+* 🟡 **[INTERFAZ]**: Botón circular flotante semi-transparente con borde neón `FlashCyan`, compatible tanto en la vista de Línea de tiempo como dentro de las carpetas de apps.
 
 ---
 
