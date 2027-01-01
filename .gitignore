@@ -1,11 +1,26 @@
+# Binarios compilados (solo en local C:, respaldo Z: y GitHub Releases)
+*.apk
+*.aab
+*.exe
+*.dll
+
+# Carpetas y archivos temporales de Android / Gradle / IDE
+.gradle/
+build/
+app/build/
+.idea/
 *.iml
-.gradle
-/local.properties
-/.idea
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+.sdk/
+.jdk/
+
+# Otros entornos y sistema
+node_modules/
+.venv/
+__pycache__/
+.firebase/
 .DS_Store
-/build
-/app/build
-/captures
-.externalNativeBuild
-.cxx
-FlashGallery.apk
+Thumbs.db

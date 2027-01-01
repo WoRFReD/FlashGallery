@@ -469,6 +469,18 @@ if %errorlevel% equ 0 (
     echo   Tag: !TAG!
     echo   Archivo: FlashGallery.apk
     echo ====================================================
+
+    echo.
+    echo [LIMPIEZA GITHUB] Manteniendo solo las 2 ultimas releases (actual + 1 anterior)...
+    set "REL_IDX=0"
+    for /f "usebackq tokens=*" %%T in (`gh release list --limit 100 --json tagName --jq ".[].tagName"`) do (
+        set /a REL_IDX+=1
+        if !REL_IDX! gtr 2 (
+            echo [LIMPIEZA GITHUB] Eliminando release antigua y tag: %%T
+            gh release delete "%%T" --yes --cleanup-tag >nul 2>&1
+        )
+    )
+    echo [OK] Limpieza de releases antiguas completada.
 ) else (
     echo.
     echo [AVISO] No se pudo completar la release automatica en GitHub.
@@ -485,7 +497,7 @@ if not exist "Z:" (
     if not exist "!DEST_Z!" mkdir "!DEST_Z!" 2>nul
     echo.
     echo [INFO] Sincronizando respaldo rapido en Z: (!DEST_Z!)...
-    robocopy "%~dp0." "!DEST_Z!" /E /COPY:D /NODCOPY /MT:16 /FFT /XO /R:0 /W:0 /NP /XD .gradle build app\build .idea .cxx captures /XF local.properties *.iml >nul 2>&1
+    robocopy "%~dp0." "!DEST_Z!" /E /COPY:D /NODCOPY /MT:16 /FFT /XO /R:0 /W:0 /NP /XD .gradle build app\build .idea .cxx captures node_modules .firebase .venv __pycache__ .sdk .jdk /XF local.properties *.iml >nul 2>&1
     echo [OK] Copia de fuentes y APK sincronizada limpiamente en DIGI Storage (Z:).
 )
 
